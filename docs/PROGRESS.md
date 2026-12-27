@@ -46,9 +46,15 @@ Built 2026-12-28. Not done yet.
 
 **Still to prove**
 
-- [ ] One real run on a small test repository.
-- [ ] The Agent SDK really limits the file tools to the worktree. Tests with a fake agent cannot show this.
+- [x] One real run on a small test repository. See the results below.
+- [x] The Agent SDK really limits the file tools to the worktree. See the results below.
 - [ ] Three small real tasks, tried by the owner.
+
+**Real model results (2026-12-28, Sonnet 5.6, Pro plan sign-in)**
+
+- Real run: added a default greeting and tests to a small test repository. It passed at the first attempt and was committed on its own branch, with `main` unchanged. 31 seconds, about $0.07 (estimate).
+- File access test with the implement step's tools and rules, about $0.04. Outside the worktree, Read, Write, Grep, `cat` and `touch` were all denied. Inside it, Write and `npm run` worked. Edit on an outside file never reached the permission check, because the file could not be read first. It uses the same rule as Write.
+- An earlier try stopped because the Claude Code sign-in had expired. The harness showed the reason, committed nothing and exited with code 1.
 
 **Built**
 
@@ -72,6 +78,7 @@ Built 2026-12-28. Not done yet.
 
 **Known problems**
 
+- `claude auth status` can say "logged in" although the sign-in has expired. If a run reports a sign-in error, run `claude auth login`.
 - The agent can edit `package.json` scripts and run them with `npm run`, outside the file limits. Phase 3 covers this.
 - New files that the checks create and git does not ignore end up in the commit.
 - Checks that leave a background process running can keep the harness waiting.
