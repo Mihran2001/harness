@@ -19,7 +19,7 @@ Follow these in every session.
 5. Run lint, type check and tests. Show me the real output.
 6. Go through the phase's "Done when" list. For each item, show how you proved it. If you could not prove an item, say so. Do not mark it done.
 7. Update `docs/PROGRESS.md`: what was built, decisions made, known problems.
-8. Commit locally with a clear message. Never push.
+8. Commit with a clear message and push `main` to `origin`. Never force-push.
 9. **Stop.** Tell me what I should try myself. Do not start the next phase until I say so, preferably in a new session.
 
 ### When something is unclear

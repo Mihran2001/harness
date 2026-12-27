@@ -6,7 +6,7 @@ A TypeScript CLI that takes a coding task through fixed steps.
 
 - Read `docs/PLAN.md` and `docs/PROGRESS.md`. The working rules in the plan apply to every session.
 - Work only on the first phase that is not done. Show a plan and wait for approval before writing code.
-- Commit locally when the phase is finished. Never push. Then stop.
+- Commit when the phase is finished and push `main` to `origin`. Never force-push. Then stop.
 
 ## Commands
 
@@ -15,6 +15,7 @@ A TypeScript CLI that takes a coding task through fixed steps.
 
 ## Rules
 
+- The GitHub repository is public. Never commit secrets, private project details or personal email addresses.
 - Ask before adding a runtime dependency.
 - Do not add code, files or settings for later phases.
 - Never weaken a test, lint rule or check to make it pass.

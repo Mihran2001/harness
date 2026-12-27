@@ -13,6 +13,11 @@
 | 7c. Browser checks | not started |
 | 7d. Traces | not started |
 
+## Repository
+
+- 2026-12-28: the owner created https://github.com/Mihran2001/harness (public) and allowed commits and pushes there. This replaces the plan's "never push" rule for this repository. `harness run` itself still never pushes.
+- Commits here use a GitHub noreply address.
+
 ## Phase 1: contract and `harness check`
 
 Finished 2026-12-28.
