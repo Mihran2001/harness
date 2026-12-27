@@ -52,7 +52,11 @@ Built 2026-12-28. Not done yet.
 
 - [x] One real run on a small test repository. See the results below.
 - [x] The Agent SDK really limits the file tools to the worktree. See the results below.
-- [ ] Three small real tasks, tried by the owner.
+- [ ] Three small real tasks, tried by the owner. One is done: a small text change in a real monorepo passed at the first attempt in 40 seconds, about $0.12 (estimate), and was merged. Claude ran it on the owner's request, so the owner has not used the approval question yet.
+
+**Changed after the first real task**
+
+- `harness run` no longer shows the output of commands that pass. A real project's test output hid the summary. If a command fails, the last 40 lines are shown. The full output is saved as `setup.log` and `check-<attempt>.log` next to the event log. `harness check` still shows everything live.
 
 **Real model results (2026-12-28, Sonnet 5.6, Pro plan sign-in)**
 

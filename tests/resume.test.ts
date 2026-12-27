@@ -21,7 +21,7 @@ describe('harness resume', () => {
     expect(second.code).toBe(0);
     expect(second.requests.map((request) => request.step)).toEqual(['implement']);
     expect(second.requests[0]?.maxBudgetUsd).toBe(4);
-    expect(second.output).not.toContain('setup-ran');
+    expect(second.saved.match(/setup-ran/g)).toHaveLength(1);
     expect(second.state).toMatchObject({ status: 'succeeded', costUsd: 2 });
     expect(git(first.repo, 'show', `${first.branch}:done.txt`)).toBe('x');
   });
@@ -181,7 +181,7 @@ describe('harness run --quick', () => {
   test('skips the approval but not the checks or protection', async () => {
     const ok = await run({ quick: true, decisions: [], steps: [planned, writes('done.txt')] });
     expect(ok.code).toBe(0);
-    expect(ok.output).toContain('checking');
+    expect(ok.saved).toContain('checking');
     expect(ok.text).toContain('Add a greeting');
 
     const bad = await run({ quick: true, decisions: [], steps: [planned, writes('.env.x')] });

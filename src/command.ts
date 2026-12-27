@@ -30,11 +30,10 @@ export function runCommand(
   });
 }
 
-const TAIL_LENGTH = 10_000;
 const KILL_AFTER_MS = 5000;
 
 /**
- * Runs a shell command, passes its output on while it runs and also returns the end of it.
+ * Runs a shell command, passes its output on while it runs.
  * The command gets no input, so it cannot wait for the user.
  * If the user stops it, all its child processes end too and it fails with a StopError.
  */
@@ -43,7 +42,7 @@ export function runCapturedCommand(
   folder: string,
   onOutput: (text: string) => void,
   signal: AbortSignal,
-): Promise<CommandResult & { tail: string }> {
+): Promise<CommandResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, {
       cwd: folder,
@@ -61,20 +60,16 @@ export function runCapturedCommand(
     };
     signal.addEventListener('abort', stop);
     if (signal.aborted) stop();
-    let tail = '';
     for (const stream of [child.stdout, child.stderr]) {
       stream.setEncoding('utf8');
-      stream.on('data', (text: string) => {
-        tail = (tail + text).slice(-TAIL_LENGTH);
-        onOutput(text);
-      });
+      stream.on('data', onOutput);
     }
     child.on('error', reject);
     child.on('close', (code, killedBy) => {
       signal.removeEventListener('abort', stop);
       clearTimeout(killTimer);
       if (signal.aborted) reject(stoppedByUser());
-      else resolve({ code, signal: killedBy, tail });
+      else resolve({ code, signal: killedBy });
     });
   });
 }

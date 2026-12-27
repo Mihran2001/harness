@@ -24,10 +24,13 @@ describe('a successful run', () => {
     expect(result.text).toContain('$2.00');
   });
 
-  test('runs setup and shows command output', async () => {
+  test('keeps the output of passing commands off the screen, but saves it', async () => {
     const result = await run({ steps: [planned, writes('done.txt')] });
-    expect(result.output).toContain('setup-ran');
-    expect(result.output).toContain('checking');
+    expect(result.output).toBe('');
+    expect(result.saved).toContain('setup-ran');
+    expect(result.saved).toContain('checking');
+    expect(result.text).toMatch(/setup passed in \d+s/);
+    expect(result.text).toMatch(/checks passed in \d+s/);
   });
 
   test('sends the failed output back and then succeeds', async () => {
@@ -72,6 +75,30 @@ describe('a successful run', () => {
       'finished',
     ]);
     expect(events[2]).toMatchObject({ step: 'plan', outcome: 'success', costUsd: 1 });
+  });
+});
+
+describe('output of a failed command', () => {
+  const longFailure = 'for i in $(seq 1 100); do echo "line $i"; done; echo broken >&2; exit 1';
+
+  test('shows the end of failed checks and where the rest is', async () => {
+    const repo = makeRepo({ ...config, verify: { quick: 'true', full: longFailure } });
+    const result = await run({ repo, steps: [planned, writes('a'), writes('b'), writes('c')] });
+    expect(result.output).toContain('broken\n');
+    expect(result.output).toContain('line 100\n');
+    expect(result.output).not.toContain('line 50\n');
+    expect(result.saved.match(/line 1\n/g)).toHaveLength(3);
+    for (const attempt of [1, 2, 3]) {
+      expect(result.text).toContain(`${result.id}/check-${String(attempt)}.log`);
+    }
+  });
+
+  test('shows the end of a failed setup', async () => {
+    const result = await run({ repo: makeRepo({ ...config, setup: longFailure }), steps: [] });
+    expect(result.output).toContain('broken\n');
+    expect(result.output).not.toContain('line 50\n');
+    expect(result.saved).toContain('line 1\n');
+    expect(result.text).toContain(`${result.id}/setup.log`);
   });
 });
 

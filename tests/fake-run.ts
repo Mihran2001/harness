@@ -91,13 +91,17 @@ export async function run({
 
   const id = resume ?? findRuns().find((name) => !before.includes(name)) ?? '';
   const read = (name: string) => readFileSync(path.join(runs, id, name), 'utf8');
+  const logs = (id ? readdirSync(path.join(runs, id)) : []).filter((name) => name.endsWith('.log'));
   return {
     code,
     repo,
     home,
     requests,
     questions,
+    /** What the user saw of the project's own commands. */
     output,
+    /** The full output of the project's own commands, as saved with the run. */
+    saved: logs.map(read).join(''),
     text: messages.join('\n'),
     id,
     branch: `harness/${id}`,

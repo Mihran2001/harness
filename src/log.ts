@@ -13,6 +13,34 @@ export function openLog(folder: string): LogEvent {
   };
 }
 
+const TAIL_LENGTH = 10_000;
+const SHOWN_LINES = 40;
+
+/** Saves a command's full output and remembers the end of it. */
+export interface OutputLog {
+  file: string;
+  write: (text: string) => void;
+  /** The end of the output, for the agent. */
+  tail: () => string;
+  /** The last lines of the output, for the screen. */
+  lastLines: () => string;
+}
+
+/** Adds to an existing file, so that a repeated step keeps its earlier output. */
+export function openOutputLog(folder: string, name: string): OutputLog {
+  const file = path.join(folder, `${name}.log`);
+  let tail = '';
+  return {
+    file,
+    write: (text) => {
+      appendFileSync(file, text);
+      tail = (tail + text).slice(-TAIL_LENGTH);
+    },
+    tail: () => tail,
+    lastLines: () => `${tail.trimEnd().split('\n').slice(-SHOWN_LINES).join('\n')}\n`,
+  };
+}
+
 type Costs = Pick<RunState, 'costUsd' | 'unknownCosts'>;
 
 export function formatCost({ costUsd, unknownCosts }: Costs): string {

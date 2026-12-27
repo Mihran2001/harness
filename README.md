@@ -65,7 +65,7 @@ harness run "Add a --version option"
 4. **Implement and check:** the agent makes the changes and the harness runs `verify.full`. There are 3 attempts in total.
 5. **Deliver:** the harness commits the result on the run's branch. It pushes only with `--pr`.
 
-State and logs are in `.harness/runs/<run-id>/` in your project. Worktrees are kept after every run.
+The output of setup and checks is shown only if they fail, and then only the end of it. The full output, the state and the event log are in `.harness/runs/<run-id>/` in your project. Worktrees are kept after every run.
 
 | Option | Effect |
 | --- | --- |

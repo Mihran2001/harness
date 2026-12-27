@@ -33,7 +33,7 @@ describe('final protection', () => {
     const result = await run({ repo: repoWithMigration(), steps: [planned, shell(change)] });
     expect(result.code).toBe(1);
     expect(result.text).toMatch(/protected files.*\n.*(migrations|\.env)/);
-    expect(result.output).not.toContain('checking');
+    expect(result.saved).not.toContain('checking');
     expectNoCommit(result);
   });
 
@@ -90,7 +90,7 @@ describe('changed package.json scripts', () => {
       answers: [false],
     });
     expect(result.code).toBe(3);
-    expect(result.output).not.toContain('checking');
+    expect(result.saved).not.toContain('checking');
     expectNoCommit(result);
   });
 

@@ -3,7 +3,14 @@ import type { Agent, AgentRequest, AgentResult } from './agent.ts';
 import { EXIT, messageOf, StopError, stoppedByUser, type ExitCode } from './exit.ts';
 import { changedFiles, stageAll } from './git.ts';
 import { describeScriptChanges, findProtected, refuseEdit } from './guard.ts';
-import { formatCost, formatTime, openLog, type LogEvent } from './log.ts';
+import {
+  formatCost,
+  formatTime,
+  openLog,
+  openOutputLog,
+  type LogEvent,
+  type OutputLog,
+} from './log.ts';
 import { openPullRequest, preparePullRequest } from './pr.ts';
 import { loadState, requireInactive, runFolder, saveState, type RunState } from './state.ts';
 import { formatPlan, type Decision } from './steps/approve.ts';
@@ -18,7 +25,7 @@ const MAX_ATTEMPTS = 3;
 export interface Ui {
   /** Shows a harness message. */
   report: (message: string) => void;
-  /** Passes on output from the project's own commands. */
+  /** Shows the end of a failed command's output. */
   output: (text: string) => void;
   approve: (plan: Plan) => Promise<Decision>;
   /** Asks a yes/no question. */
@@ -120,12 +127,12 @@ export function resumeTask({ runId, ...options }: ResumeOptions): Promise<ExitCo
 }
 
 function openRun(options: CommonOptions, state: RunState): Run {
-  const logFolder = runFolder(options.folder, state.runId);
+  const folder = runFolder(options.folder, state.runId);
   const save = () => {
-    saveState(logFolder, state);
+    saveState(folder, state);
   };
   save();
-  return { ...options, state, save, log: openLog(logFolder) };
+  return { ...options, state, save, log: openLog(folder) };
 }
 
 /** Does all steps that are left, then reports the result. The worktree is always kept. */
@@ -168,7 +175,7 @@ async function finish(run: Run): Promise<ExitCode> {
       ...(problem ? [] : [`changed files:\n${changedFiles(state.worktree, state.baseCommit, 'HEAD')}`]),
       `branch: ${state.branch}`,
       `worktree: ${state.worktree}`,
-      `log: ${runFolder(run.folder, state.runId)}`,
+      `log: ${logFolder(run)}`,
       `time: ${formatTime(state.durationMs)}`,
       `cost: ${formatCost(state)}`,
       ...(canContinue ? [`to continue: harness resume ${state.runId}`] : []),
@@ -200,7 +207,7 @@ async function doStep(run: Run): Promise<void> {
   switch (state.step) {
     case 'setup':
       ui.report(`setup: ${config.setup}`);
-      await setUp(config.setup, worktree, ui.output, signal);
+      await setUpWithLog(run);
       log('setup');
       state.step = 'plan';
       return;
@@ -245,13 +252,16 @@ async function doStep(run: Run): Promise<void> {
     case 'check': {
       await inspectChanges(run);
       ui.report(`checking: ${config.verify.full}`);
-      const { passed, code, tail } = await check(config.verify.full, worktree, ui.output, signal);
+      const started = Date.now();
+      const output = openOutputLog(logFolder(run), `check-${String(state.attempts)}`);
+      const { passed, code } = await check(config.verify.full, worktree, output.write, signal);
       log('check', { attempt: state.attempts, passed, code });
       if (passed) {
+        ui.report(`the checks passed in ${formatTime(Date.now() - started)}`);
         state.step = 'deliver';
         return;
       }
-      ui.report('the checks failed');
+      showFailure(run, output, 'the checks failed');
       if (state.attempts >= MAX_ATTEMPTS) {
         state.step = 'end';
         throw new StopError(
@@ -259,7 +269,7 @@ async function doStep(run: Run): Promise<void> {
           EXIT.failed,
         );
       }
-      state.failedOutput = tail;
+      state.failedOutput = output.tail();
       state.attempts += 1;
       state.step = 'implement';
       return;
@@ -285,6 +295,28 @@ async function doStep(run: Run): Promise<void> {
     case 'end':
       return;
   }
+}
+
+async function setUpWithLog(run: Run): Promise<void> {
+  const { state, ui, signal } = run;
+  const started = Date.now();
+  const output = openOutputLog(logFolder(run), 'setup');
+  try {
+    await setUp(state.config.setup, state.worktree, output.write, signal);
+  } catch (error) {
+    if (!signal.aborted) showFailure(run, output, 'setup failed');
+    throw error;
+  }
+  ui.report(`setup passed in ${formatTime(Date.now() - started)}`);
+}
+
+function showFailure({ ui }: Run, output: OutputLog, message: string): void {
+  if (output.tail() !== '') ui.output(output.lastLines());
+  ui.report(`${message}. Full output: ${output.file}`);
+}
+
+function logFolder({ folder, state }: Run): string {
+  return runFolder(folder, state.runId);
 }
 
 /** Stops the run if protected files changed, and asks about changed scripts. Returns all changes. */
