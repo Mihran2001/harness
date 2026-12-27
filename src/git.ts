@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
 function tryGit(folder: string, args: string[], input?: string) {
@@ -78,6 +78,37 @@ export function deleteEmptyBranch(folder: string, branch: string, commit: string
   if (stdout.trimEnd() !== commit) return false;
   git(folder, ['branch', '-D', branch]);
   return true;
+}
+
+export function hasCommit(folder: string, commit: string): boolean {
+  return existsSync(folder) && tryGit(folder, ['cat-file', '-e', `${commit}^{commit}`]).status === 0;
+}
+
+/** Puts a commit's files into an empty folder, as a new repository with one commit. */
+export function exportCommit(folder: string, commit: string, target: string): void {
+  const archive = path.join(target, '.export.tar');
+  git(folder, ['archive', '--format=tar', `--output=${archive}`, commit]);
+  const { status, stderr } = spawnSync('tar', ['-xf', archive], { cwd: target, encoding: 'utf8' });
+  if (status !== 0) throw new Error(`tar failed: ${stderr.trim()}`);
+  rmSync(archive);
+
+  git(target, ['init', '--quiet', '--initial-branch=main']);
+  for (const [name, value] of [
+    ['user.name', 'harness eval'],
+    ['user.email', 'eval@localhost'],
+    ['commit.gpgsign', 'false'],
+  ] as const) {
+    git(target, ['config', name, value]);
+  }
+  // With --force, also files that the project commits although it ignores them.
+  git(target, ['add', '--all', '--force']);
+  git(target, ['commit', '--quiet', '--no-verify', '--message=start']);
+}
+
+/** Returns all changes since a commit, including new files, as a patch. */
+export function createPatch(folder: string, commit: string): string {
+  git(folder, ['add', '-A']);
+  return `${git(folder, ['diff', '--cached', '--binary', commit])}\n`;
 }
 
 /** Returns the current branch, or undefined if no branch is checked out. */

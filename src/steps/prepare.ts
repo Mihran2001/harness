@@ -35,19 +35,17 @@ export function requireRoot(project: string): string {
   return root;
 }
 
-/** Checks the project and creates a branch and worktree for a new run. */
-export function prepare(project: string, home: string): Workspace {
+/**
+ * Checks the project and creates a branch and worktree for a new run.
+ * Evals give their own config. Otherwise it comes from the project.
+ */
+export function prepare(project: string, home: string, given?: Config): Workspace {
   const root = requireRoot(project);
   const baseCommit = findHead(project);
   if (baseCommit === undefined) {
     throw new StopError('The repository has no commits yet. Make one first.', EXIT.usage);
   }
-  // Read from the commit, so that nothing done during the run can change it.
-  const configText = readCommittedFile(project, baseCommit, CONFIG_FILE);
-  if (configText === undefined) {
-    throw new StopError(`${CONFIG_FILE} is not committed. Commit it, then try again.`, EXIT.usage);
-  }
-  const config = parseConfig(configText);
+  const config = given ?? readConfig(project, baseCommit);
 
   excludeLocally(project, '.harness/');
   const runId = createRunId();
@@ -56,6 +54,15 @@ export function prepare(project: string, home: string): Workspace {
   addWorktree(project, worktree, branch, baseCommit);
   const hasUncommittedChanges = uncommittedChanges(project) !== '';
   return { runId, baseCommit, branch, worktree, config, hasUncommittedChanges };
+}
+
+/** Reads from the commit, so that nothing done during the run can change it. */
+function readConfig(project: string, commit: string): Config {
+  const configText = readCommittedFile(project, commit, CONFIG_FILE);
+  if (configText === undefined) {
+    throw new StopError(`${CONFIG_FILE} is not committed. Commit it, then try again.`, EXIT.usage);
+  }
+  return parseConfig(configText);
 }
 
 /** Runs the project's setup command in the worktree. */
@@ -80,7 +87,7 @@ export async function setUp(
 }
 
 /** For example 20261228-004512-3fa9. Sorts by time. */
-function createRunId(): string {
+export function createRunId(): string {
   const [date = '', time = ''] = new Date().toISOString().replace(/[-:]/g, '').split(/[T.]/);
   return `${date}-${time}-${randomBytes(2).toString('hex')}`;
 }

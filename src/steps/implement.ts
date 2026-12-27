@@ -2,6 +2,13 @@ import { renderPrompt } from '../prompts.ts';
 import type { RunAgent } from '../workflow.ts';
 import type { Plan } from './plan.ts';
 
+export const IMPLEMENT_ACCESS = {
+  tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash'],
+  // Edit rules also cover Write. A bare "Edit" would allow changes outside the worktree.
+  allowedTools: ['Read(./**)', 'Edit(./**)', 'Bash(npm run *)'],
+  maxTurns: 60,
+};
+
 /** Lets the agent change the code. A failed check's output is passed on to the next attempt. */
 export async function implement(
   runAgent: RunAgent,
@@ -18,10 +25,7 @@ export async function implement(
       protected: protectedFiles.join('\n'),
       failure: failedOutput === null ? '' : describeFailedCheck(failedOutput),
     }),
-    tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash'],
-    // Edit rules also cover Write. A bare "Edit" would allow changes outside the worktree.
-    allowedTools: ['Read(./**)', 'Edit(./**)', 'Bash(npm run *)'],
-    maxTurns: 60,
+    ...IMPLEMENT_ACCESS,
   });
 }
 

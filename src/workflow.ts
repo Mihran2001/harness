@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import type { Agent, AgentRequest, AgentResult } from './agent.ts';
+import type { Config } from './config.ts';
 import { EXIT, messageOf, StopError, stoppedByUser, type ExitCode } from './exit.ts';
 import { changedFiles, stageAll } from './git.ts';
 import { describeScriptChanges, findProtected, refuseEdit } from './guard.ts';
@@ -20,7 +21,7 @@ import { implement } from './steps/implement.ts';
 import { makePlan, type Plan } from './steps/plan.ts';
 import { prepare, requireRoot, setUp } from './steps/prepare.ts';
 
-const MAX_ATTEMPTS = 3;
+export const MAX_ATTEMPTS = 3;
 
 export interface Ui {
   /** Shows a harness message. */
@@ -42,6 +43,8 @@ interface CommonOptions {
 
 export interface RunOptions extends CommonOptions {
   task: string;
+  /** Used instead of the project's harness.json, for evals. */
+  config?: Config;
   /** Folder for worktrees, normally ~/.harness. */
   home: string;
   /** Skips the plan approval, but not the checks or the protection. */
@@ -68,6 +71,7 @@ interface Run extends CommonOptions {
 /** Takes a new task through all steps. Throws only if the run could not start. */
 export async function runTask({
   task,
+  config,
   home,
   quick,
   pr,
@@ -76,7 +80,7 @@ export async function runTask({
   const { folder, ui } = options;
   requireRoot(folder);
   const prBase = pr ? preparePullRequest(folder) : null;
-  const { hasUncommittedChanges, ...workspace } = prepare(folder, home);
+  const { hasUncommittedChanges, ...workspace } = prepare(folder, home, config);
   const state: RunState = {
     ...workspace,
     task,

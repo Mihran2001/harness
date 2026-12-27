@@ -12,7 +12,8 @@ import { messageOf } from './exit.ts';
 const MODEL = 'claude-sonnet-5-6';
 
 export interface AgentRequest {
-  step: 'plan' | 'implement';
+  /** "plain" is the single call that evals compare the harness with. */
+  step: 'plan' | 'implement' | 'plain';
   prompt: string;
   folder: string;
   /** Tools the agent can see. */

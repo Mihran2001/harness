@@ -14,6 +14,8 @@ export const planSchema = z.strictObject({
   questions: z.array(text),
 });
 
+export const PLAN_TURNS = 30;
+
 export type Plan = z.infer<typeof planSchema>;
 
 export interface PlanFeedback {
@@ -38,7 +40,7 @@ export async function makePlan(
     tools: ['Read', 'Glob', 'Grep'],
     // Read rules also cover Glob and Grep. "./" keeps them inside the worktree.
     allowedTools: ['Read(./**)'],
-    maxTurns: 30,
+    maxTurns: PLAN_TURNS,
     // The SDK accepts only draft-07 schemas.
     outputSchema: z.toJSONSchema(planSchema, { target: 'draft-7' }),
   });

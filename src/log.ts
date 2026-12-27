@@ -29,6 +29,8 @@ export interface OutputLog {
 /** Adds to an existing file, so that a repeated step keeps its earlier output. */
 export function openOutputLog(folder: string, name: string): OutputLog {
   const file = path.join(folder, `${name}.log`);
+  // Also creates the file for a command without output.
+  appendFileSync(file, '');
   let tail = '';
   return {
     file,

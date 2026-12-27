@@ -5,6 +5,7 @@ A command-line tool that takes a coding task through fixed steps in any project.
 - `harness check` runs a project's own checks.
 - `harness run` plans and implements a task on its own branch, then checks and commits it.
 - `harness resume`, `list` and `clean` manage earlier runs.
+- `harness eval` compares the harness with one plain agent call on saved tasks.
 
 See [docs/PROGRESS.md](docs/PROGRESS.md) for what is built and [docs/PLAN.md](docs/PLAN.md) for what comes next.
 
@@ -97,6 +98,48 @@ The harness uses Claude Sonnet 5.6 and your existing Claude Code sign-in. With a
 - If the agent changed scripts in a `package.json`, you see them and decide before the checks run.
 
 Use this only on projects you trust. The agent can run any `npm run` script, also one it has just changed. Those scripts are not limited to the worktree. The harness also cannot see changes to files that git ignores, but it never commits them.
+
+## Compare with a plain agent call
+
+`harness eval` runs each saved task 3 times with the harness and 3 times with one plain agent call. Both sides get the same request, model, tools, protected files and money limit.
+
+```bash
+harness eval tasks.json --check     # tests the tasks themselves, without a model
+harness eval tasks.json             # shows the highest cost and asks before it starts
+harness eval tasks.json --continue  # goes on with the last unfinished eval
+```
+
+A task is a fix that you have already made, with tests that prove it:
+
+```json
+{
+  "maxBudgetUsd": 15,
+  "tasks": [
+    {
+      "name": "empty-search",
+      "repository": "/path/to/project",
+      "start": "1a2b3c4",
+      "request": "Searching for nothing must show all items.",
+      "solution": "5d6e7f8",
+      "tests": ["tests/search.test.ts"],
+      "prove": "npx vitest run tests/search.test.ts",
+      "config": {
+        "setup": "npm ci",
+        "verify": { "quick": "npm run lint", "full": "npm run lint && npm test" },
+        "protected": [".env*"],
+        "maxBudgetUsd": 1
+      }
+    }
+  ]
+}
+```
+
+- `start` is the commit before your fix, and `solution` is the fix. The test files are taken from `solution`.
+- `config` has the same fields as `harness.json`. Its `maxBudgetUsd` is the limit for one run. The one at the top is for the whole eval, and a run starts only if its own limit still fits.
+- Every run works in a new copy without the project's history. The tests are added after the agent has finished. Your project is not changed.
+- A run passes if the agent finishes by itself and the hidden tests pass. Technical problems, such as a usage limit, stop the eval, and `--continue` repeats that run.
+
+Reports and logs are in `~/.harness/evals/`. They contain code from your projects, so keep the task file and the reports out of public repositories.
 
 ## Exit codes
 

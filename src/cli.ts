@@ -6,6 +6,8 @@ import { createAgent } from './agent.ts';
 import { askYesNo } from './ask.ts';
 import { describeFailure, runCommand } from './command.ts';
 import { ConfigError, loadConfig } from './config.ts';
+import { checkTasks } from './eval/check.ts';
+import { runEval } from './eval/run.ts';
 import { EXIT, messageOf, StopError, type ExitCode } from './exit.ts';
 import { cleanRun, listRuns } from './runs.ts';
 import { askApproval } from './steps/approve.ts';
@@ -17,6 +19,7 @@ const USAGE = `Usage: harness check [--quick]
        harness resume <run-id>
        harness list
        harness clean <run-id>
+       harness eval <file> [--check | --continue]
 
 Commands:
   check   run verify.full from harness.json in the current folder
@@ -24,16 +27,23 @@ Commands:
   resume  continue a stopped or failed run after its last finished step
   list    show all runs of this project
   clean   remove the worktree of a run
+  eval    compare the harness with one plain agent call on saved tasks
 
 Options:
   --quick     with check: run verify.quick instead
               with run: skip the plan approval
   --pr        with run: push the branch and open a pull request
+  --check     with eval: only test the tasks themselves, without a model
+  --continue  with eval: go on with the last unfinished eval
   -h, --help  show this help`;
+
+const HOME = path.join(homedir(), '.harness');
 
 interface Flags {
   quick: boolean;
   pr: boolean;
+  check: boolean;
+  continue: boolean;
 }
 
 /** Aborted by Ctrl+C, and when the terminal closes or the system asks the harness to end. */
@@ -48,6 +58,8 @@ async function main(args: string[]): Promise<ExitCode> {
       options: {
         quick: { type: 'boolean', default: false },
         pr: { type: 'boolean', default: false },
+        check: { type: 'boolean', default: false },
+        continue: { type: 'boolean', default: false },
         help: { type: 'boolean', short: 'h', default: false },
       },
     });
@@ -70,7 +82,7 @@ async function main(args: string[]): Promise<ExitCode> {
       const [task = ''] = rest;
       if (task.trim() === '') return usageError('No task given.');
       if (rest.length > 1) return usageError('Put the task in quotes.');
-      return run(folder, task, values);
+      return checkArguments(rest, 1, values, ['quick', 'pr']) ?? run(folder, task, values);
     }
     case 'resume': {
       const [runId = ''] = rest;
@@ -81,6 +93,15 @@ async function main(args: string[]): Promise<ExitCode> {
     case 'clean': {
       const [runId = ''] = rest;
       return checkArguments(rest, 1, values, []) ?? clean(folder, runId);
+    }
+    case 'eval': {
+      const [file] = rest;
+      if (file === undefined) return usageError('No eval file given.');
+      if (values.check && values.continue) return usageError('Use --check or --continue, not both.');
+      return (
+        checkArguments(rest, 1, values, ['check', 'continue']) ??
+        evaluate(path.resolve(folder, file), values)
+      );
     }
     case undefined:
       return usageError('No command given.');
@@ -100,7 +121,7 @@ function checkArguments(
   if (given.length > expected) {
     return usageError(`Unexpected argument: ${given.slice(expected).join(' ')}`);
   }
-  for (const flag of ['quick', 'pr'] as const) {
+  for (const flag of ['quick', 'pr', 'check', 'continue'] as const) {
     if (flags[flag] && !allowed.includes(flag)) {
       return usageError(`--${flag} does not work with this command.`);
     }
@@ -129,7 +150,7 @@ function run(folder: string, task: string, { quick, pr }: Flags): Promise<ExitCo
     task,
     quick,
     pr,
-    home: path.join(homedir(), '.harness'),
+    home: HOME,
     folder,
     agent: createAgent(),
     ui,
@@ -154,6 +175,13 @@ async function clean(folder: string, runId: string): Promise<ExitCode> {
   }
   report(`removed the worktree of run ${runId}`);
   return EXIT.success;
+}
+
+function evaluate(file: string, flags: Flags): Promise<ExitCode> {
+  const { signal } = stop;
+  if (flags.check) return checkTasks({ file, home: HOME, report, signal });
+  warnAboutKeys();
+  return runEval({ file, home: HOME, resume: flags.continue, agent: createAgent(), ui, signal });
 }
 
 const ui: Ui = {

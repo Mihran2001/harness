@@ -5,7 +5,7 @@
 | 1. Contract and `harness check` | done |
 | 2. Core `harness run` | done |
 | 3. Safety, resume and pull requests | done |
-| 4. Evals | not started |
+| 4. Evals | in progress |
 | 5. Review step and add-ons | not started |
 | 6. Use in a second project | not started |
 | 7a. Isolation | not started |
@@ -62,7 +62,7 @@ All three passed the checks at the first attempt. Costs are estimates.
 | --- | --- | --- | --- |
 | Clearer text for incomplete data | 40s | $0.12 | merged |
 | Hide a warning that no longer applies | 52s | $0.17 | merged |
-| Skip an empty history entry | 61s | at least $0.21 | stopped while implementing, then resumed; not merged yet |
+| Skip an empty history entry | 61s | at least $0.21 | stopped while implementing, then resumed, merged |
 
 The stop took about 3 seconds, gave exit code 3 and left no processes. The cost of the stopped step stayed unknown, and `resume` asked about it.
 
@@ -142,3 +142,34 @@ Built 2026-12-28. Started on the owner's request before the three real tasks of 
 - Runs from phase 2 cannot be resumed or cleaned, because the state format changed. Remove their worktrees with `git worktree remove <path>`.
 - Changes to files that git ignores are not noticed, but they are never committed either.
 - An `npm run` script can change files outside the worktree. Phase 7a covers full isolation.
+
+## Phase 4: evals
+
+Built 2026-12-28. Not done yet.
+
+**Still to prove**
+
+- [x] The report works with a fake agent in tests.
+- [ ] One real eval has finished, and its result is written here.
+
+**Built**
+
+- `harness eval <file>`, with `--check` and `--continue`.
+- `--check` uses no model. It shows that the project's checks pass at the start, that the hidden tests fail there, and that both pass with the real fix.
+- Results are saved after every run, so a stop or a crash loses at most one run.
+- 213 tests in total. Six rules were broken on purpose in copies, and the tests caught each one.
+
+**Decisions**
+
+- The owner chose five finished tasks from two of their projects. The task file, logs and reports are in `~/.harness/evals/` and not in `evals/`, because this repository is public.
+- A run passes if the agent finishes by itself and the hidden tests pass. The project's full checks are reported separately, because the harness always runs them.
+- The plain call has as many turns as all steps of the harness together, 210.
+- Runs start from a copy without git history, so that the agent cannot find the real fix.
+- The eval gives its config to the harness directly. Nothing is added to the copy, so both sides start from the same files.
+- Technical problems stop the eval and do not count as a fail. A run with an unknown cost counts with its full limit.
+- In evals, plans are approved automatically and changed `package.json` scripts are refused.
+
+**Known problems**
+
+- A run can go slightly over its limit, because the response that reaches the limit still completes. The whole eval can go over by the same amount.
+- Files marked `export-ignore` in `.gitattributes` are missing from the copies. `--check` shows if a project needs them.
