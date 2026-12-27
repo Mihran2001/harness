@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 
-const FILE_NAME = 'harness.json';
+export const CONFIG_FILE = 'harness.json';
 
 const text = z.string().regex(/\S/, 'must not be blank');
 
@@ -28,16 +28,20 @@ const examples: Record<string, string> = {
 };
 
 export function loadConfig(folder: string): Config {
-  const data = parseJson(readConfigFile(folder));
+  return parseConfig(readConfigFile(folder));
+}
+
+export function parseConfig(content: string): Config {
+  const data = parseJson(content);
   if (typeOf(data) !== 'object') {
-    throw new ConfigError(`${FILE_NAME} must contain a JSON object, got ${typeOf(data)}.`);
+    throw new ConfigError(`${CONFIG_FILE} must contain a JSON object, got ${typeOf(data)}.`);
   }
 
   const result = configSchema.safeParse(data);
   if (!result.success) {
     const problems = result.error.issues.flatMap((issue) => describeIssue(issue, data));
     throw new ConfigError(
-      [`${FILE_NAME} is invalid:`, ...problems.map((problem) => `  ${problem}`)].join('\n'),
+      [`${CONFIG_FILE} is invalid:`, ...problems.map((problem) => `  ${problem}`)].join('\n'),
     );
   }
   return result.data;
@@ -45,15 +49,15 @@ export function loadConfig(folder: string): Config {
 
 function readConfigFile(folder: string): string {
   try {
-    return readFileSync(path.join(folder, FILE_NAME), 'utf8');
+    return readFileSync(path.join(folder, CONFIG_FILE), 'utf8');
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
       throw new ConfigError(
-        `${FILE_NAME} was not found in ${folder}.\n` +
+        `${CONFIG_FILE} was not found in ${folder}.\n` +
           'Run harness from your project folder, or copy templates/harness.json from my-harness there.',
       );
     }
-    throw new ConfigError(`${FILE_NAME} could not be read: ${messageOf(error)}`);
+    throw new ConfigError(`${CONFIG_FILE} could not be read: ${messageOf(error)}`);
   }
 }
 
@@ -62,7 +66,7 @@ function parseJson(content: string): unknown {
     return JSON.parse(content);
   } catch (error) {
     throw new ConfigError(
-      `${FILE_NAME} is not valid JSON: ${messageOf(error)}\n` +
+      `${CONFIG_FILE} is not valid JSON: ${messageOf(error)}\n` +
         'Look for a missing or extra comma, quote or bracket.',
     );
   }

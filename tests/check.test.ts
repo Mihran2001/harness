@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { makeProject, validConfig } from './helpers.ts';
+import { makeProject, makeRepo, validConfig } from './helpers.ts';
 
 // These tests run the built command. `npm test` builds it first.
 const cli = path.join(import.meta.dirname, '..', 'dist', 'cli.js');
@@ -95,6 +95,10 @@ describe('usage', () => {
     { name: 'an unknown command', args: ['chekc'] },
     { name: 'an unknown option', args: ['check', '--fast'] },
     { name: 'an extra argument', args: ['check', 'extra'] },
+    { name: 'run without a task', args: ['run'] },
+    { name: 'run with a blank task', args: ['run', ' '] },
+    { name: 'run with an unquoted task', args: ['run', 'fix', 'it'] },
+    { name: 'run with --quick', args: ['run', 'fix it', '--quick'] },
   ])('exits 2 and shows usage for $name', ({ args }) => {
     const result = harness(makeProject(validConfig), ...args);
     expect(result.stderr).toContain('Usage: harness check [--quick]');
@@ -106,5 +110,35 @@ describe('usage', () => {
     const result = harness(makeProject(), '--help');
     expect(result.stdout).toContain('Usage: harness check [--quick]');
     expect(result.status).toBe(0);
+  });
+});
+
+describe('harness run', () => {
+  // Setup fails in these tests, so the real agent is never called.
+  function failingRun(env: NodeJS.ProcessEnv) {
+    const home = makeProject();
+    return spawnSync(process.execPath, [cli, 'run', 'a task'], {
+      cwd: makeRepo({ ...validConfig, setup: 'exit 3' }),
+      encoding: 'utf8',
+      env: { PATH: process.env['PATH'], HOME: home, ...env },
+    });
+  }
+
+  test('warns about an API key without showing it', () => {
+    const result = failingRun({ ANTHROPIC_API_KEY: 'secret-value' });
+    expect(result.stderr).toContain('ANTHROPIC_API_KEY is set');
+    expect(result.stderr).not.toContain('secret-value');
+    expect(result.stderr).toContain('setup failed with exit code 3');
+    expect(result.status).toBe(1);
+  });
+
+  test('gives no key warning when no key is set', () => {
+    expect(failingRun({}).stderr).not.toContain('billed');
+  });
+
+  test('exits 2 outside a git repository', () => {
+    const result = harness(makeProject(validConfig), 'run', 'a task');
+    expect(result.stderr).toContain('is not in a git repository');
+    expect(result.status).toBe(2);
   });
 });

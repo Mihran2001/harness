@@ -19,6 +19,6 @@ A TypeScript CLI that takes a coding task through fixed steps.
 - Do not add code, files or settings for later phases.
 - Never weaken a test, lint rule or check to make it pass.
 - Tests must never make paid model calls.
-- Only `src/agent.ts` (from phase 2) may import the Agent SDK.
+- Only `src/agent.ts` may import the Agent SDK. Read its current docs before changing that file.
 - Exit codes are defined in `docs/PLAN.md`. Harness messages go to stderr; stdout holds only project output.
 - Keep TypeScript below 6.1 until typescript-eslint supports newer versions.
