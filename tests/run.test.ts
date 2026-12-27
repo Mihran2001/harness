@@ -1,89 +1,8 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
-import type { AgentRequest, AgentResult } from '../src/agent.ts';
-import type { Decision } from '../src/steps/approve.ts';
-import { runTask } from '../src/workflow.ts';
-import { git, makeProject, makeRepo, plan, validConfig } from './helpers.ts';
-
-type FakeStep = (request: AgentRequest) => Partial<AgentResult>;
-
-const planned: FakeStep = () => ({ output: plan });
-const writes =
-  (name: string, text = 'x'): FakeStep =>
-  ({ folder }) => {
-    writeFileSync(path.join(folder, name), text);
-    return {};
-  };
-
-// The check passes only when the agent has created done.txt.
-const config = {
-  ...validConfig,
-  setup: 'echo setup-ran',
-  verify: { quick: 'true', full: 'echo checking; test -f done.txt' },
-};
-
-interface Setup {
-  steps: FakeStep[];
-  decisions?: Decision[];
-  repo?: string;
-}
-
-/** Runs a task with a scripted agent. Each agent call costs $1 unless the step says otherwise. */
-async function run({ steps, decisions = [{ kind: 'approve' }], repo = makeRepo(config) }: Setup) {
-  const home = makeProject();
-  const requests: AgentRequest[] = [];
-  const messages: string[] = [];
-  let output = '';
-  const code = await runTask({
-    task: 'Say hello',
-    folder: repo,
-    home,
-    agent: (request) => {
-      requests.push(request);
-      const step = steps[requests.length - 1];
-      if (!step) throw new Error('unexpected agent call');
-      return Promise.resolve({
-        outcome: 'success',
-        message: '',
-        costUsd: 1,
-        turns: 1,
-        denied: [],
-        ...step(request),
-      });
-    },
-    ui: {
-      report: (message) => messages.push(message),
-      output: (text) => (output += text),
-      approve: () => Promise.resolve(decisions.shift() ?? { kind: 'cancel' }),
-    },
-  });
-
-  const runs = path.join(repo, '.harness', 'runs');
-  const id = existsSync(runs) ? readdirSync(runs)[0] : undefined;
-  const read = (name: string) => readFileSync(path.join(runs, id ?? '', name), 'utf8');
-  return {
-    code,
-    repo,
-    requests,
-    output,
-    text: messages.join('\n'),
-    id,
-    branch: `harness/${id ?? ''}`,
-    worktree: path.join(home, 'worktrees', path.basename(repo), id ?? ''),
-    state: id ? (JSON.parse(read('state.json')) as Record<string, unknown>) : {},
-    events: id
-      ? read('events.jsonl')
-          .trim()
-          .split('\n')
-          .map((line) => JSON.parse(line) as Record<string, unknown>)
-      : [],
-  };
-}
-
-function expectNoCommit({ repo, branch }: { repo: string; branch: string }) {
-  expect(git(repo, 'rev-parse', branch)).toBe(git(repo, 'rev-parse', 'main'));
-}
+import { config, expectNoCommit, planned, run, writes } from './fake-run.ts';
+import { git, makeProject, makeRepo, plan } from './helpers.ts';
 
 describe('a successful run', () => {
   test('commits on its own branch at the first attempt', async () => {
@@ -217,7 +136,7 @@ describe('a run that stops', () => {
     expect(result.code).toBe(1);
     expect(result.requests).toHaveLength(1);
     expect(result.text).toContain('cost');
-    expect(result.state).toMatchObject({ costUsd: null });
+    expect(result.state).toMatchObject({ costUsd: 0, unknownCosts: 1 });
   });
 
   test('handles an agent that throws', async () => {
@@ -230,7 +149,7 @@ describe('a run that stops', () => {
     });
     expect(result.code).toBe(1);
     expect(result.text.match(/kaboom/g)).toHaveLength(1);
-    expect(result.state).toMatchObject({ status: 'failed', costUsd: null });
+    expect(result.state).toMatchObject({ status: 'failed', unknownCosts: 1 });
   });
 
   test('fails when the agent changed nothing', async () => {

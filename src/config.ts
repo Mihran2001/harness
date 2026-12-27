@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { messageOf } from './exit.ts';
 
 export const CONFIG_FILE = 'harness.json';
 
 const text = z.string().regex(/\S/, 'must not be blank');
 
-const configSchema = z.strictObject({
+export const configSchema = z.strictObject({
   setup: text,
   verify: z.strictObject({ quick: text, full: text }),
   protected: z.array(text),
@@ -110,8 +111,4 @@ function valueAt(data: unknown, keys: PropertyKey[]): unknown {
 function typeOf(value: unknown): string {
   if (value === null) return 'null';
   return Array.isArray(value) ? 'array' : typeof value;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

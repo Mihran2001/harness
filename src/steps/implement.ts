@@ -7,14 +7,16 @@ export async function implement(
   runAgent: RunAgent,
   task: string,
   plan: Plan,
-  failedOutput?: string,
+  protectedFiles: string[],
+  failedOutput: string | null,
 ): Promise<void> {
   await runAgent({
     step: 'implement',
     prompt: renderPrompt('implement.md', {
       task,
       plan: JSON.stringify(plan, null, 2),
-      failure: failedOutput === undefined ? '' : describeFailedCheck(failedOutput),
+      protected: protectedFiles.join('\n'),
+      failure: failedOutput === null ? '' : describeFailedCheck(failedOutput),
     }),
     tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash'],
     // Edit rules also cover Write. A bare "Edit" would allow changes outside the worktree.

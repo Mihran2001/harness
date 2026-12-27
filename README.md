@@ -4,6 +4,7 @@ A command-line tool that takes a coding task through fixed steps in any project.
 
 - `harness check` runs a project's own checks.
 - `harness run` plans and implements a task on its own branch, then checks and commits it.
+- `harness resume`, `list` and `clean` manage earlier runs.
 
 See [docs/PROGRESS.md](docs/PROGRESS.md) for what is built and [docs/PLAN.md](docs/PLAN.md) for what comes next.
 
@@ -33,7 +34,13 @@ Copy [templates/harness.json](templates/harness.json) into the project's root fo
 | `protected` | File patterns that the agent must not change |
 | `maxBudgetUsd` | Money limit for one run, in US dollars |
 
-The `protected` list is only validated for now. It is enforced from phase 3.
+### Protected files
+
+Patterns work like `.gitignore`, with `*`, `**` and `?`:
+
+- `.env*` has no `/`, so it matches in every folder.
+- `migrations/**` contains a `/`, so it starts at the project's root. Use `**/migrations/**` for every folder.
+- Upper and lower case count as equal. Exceptions with `!` are not supported.
 
 ## Check a project
 
@@ -56,9 +63,26 @@ harness run "Add a --version option"
 2. **Plan:** the agent reads the code and suggests a plan.
 3. **Approve:** you approve the plan, give feedback or cancel.
 4. **Implement and check:** the agent makes the changes and the harness runs `verify.full`. There are 3 attempts in total.
-5. **Deliver:** the harness commits the result on the run's branch. It never pushes.
+5. **Deliver:** the harness commits the result on the run's branch. It pushes only with `--pr`.
 
-State and logs are in `.harness/runs/<run-id>/` in your project. Worktrees are kept after every run. To remove one, run `git worktree remove <path>`.
+State and logs are in `.harness/runs/<run-id>/` in your project. Worktrees are kept after every run.
+
+| Option | Effect |
+| --- | --- |
+| `--quick` | Skips the plan approval, but never the checks or the protection |
+| `--pr` | Pushes the run's branch to `origin` and opens a pull request after the checks pass. Needs the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`. Never merges or force-pushes. |
+
+### Stop, continue and clean up
+
+Ctrl+C stops the agent and all commands, and saves the run.
+
+```bash
+harness list
+harness resume <run-id>
+harness clean <run-id>
+```
+
+`resume` continues after the last finished step. If the cost of an interrupted step is unknown, it asks before it continues. `clean` removes the worktree, and the branch if it has no commits. It asks before it deletes work that is not committed.
 
 ### Cost
 
@@ -68,7 +92,11 @@ The harness uses Claude Sonnet 5.6 and your existing Claude Code sign-in. With a
 
 ### Safety
 
-Use this only on projects you trust. The agent's file tools are limited to the worktree, but it can run any `npm run` script and can edit `package.json`. Those scripts are not limited to the worktree.
+- The agent's file tools are limited to the worktree and cannot edit protected files.
+- Before the checks and again before the commit, the harness compares all changes with the protected list. If one matches, nothing is committed.
+- If the agent changed scripts in a `package.json`, you see them and decide before the checks run.
+
+Use this only on projects you trust. The agent can run any `npm run` script, also one it has just changed. Those scripts are not limited to the worktree. The harness also cannot see changes to files that git ignores, but it never commits them.
 
 ## Exit codes
 
@@ -77,4 +105,4 @@ Use this only on projects you trust. The agent's file tools are limited to the w
 | 0 | Success |
 | 1 | The checks failed, or the task could not be finished |
 | 2 | Wrong usage, or `harness.json` is missing or invalid |
-| 3 | You cancelled, or a turn or money limit was reached |
+| 3 | You stopped or cancelled it, or a turn or money limit was reached |

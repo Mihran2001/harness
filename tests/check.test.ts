@@ -1,8 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { makeProject, makeRepo, validConfig } from './helpers.ts';
 
 // These tests run the built command. `npm test` builds it first.
@@ -98,7 +98,11 @@ describe('usage', () => {
     { name: 'run without a task', args: ['run'] },
     { name: 'run with a blank task', args: ['run', ' '] },
     { name: 'run with an unquoted task', args: ['run', 'fix', 'it'] },
-    { name: 'run with --quick', args: ['run', 'fix it', '--quick'] },
+    { name: 'check with --pr', args: ['check', '--pr'] },
+    { name: 'list with an argument', args: ['list', 'x'] },
+    { name: 'resume without an id', args: ['resume'] },
+    { name: 'clean without an id', args: ['clean'] },
+    { name: 'resume with --quick', args: ['resume', 'x', '--quick'] },
   ])('exits 2 and shows usage for $name', ({ args }) => {
     const result = harness(makeProject(validConfig), ...args);
     expect(result.stderr).toContain('Usage: harness check [--quick]');
@@ -141,4 +145,63 @@ describe('harness run', () => {
     expect(result.stderr).toContain('is not in a git repository');
     expect(result.status).toBe(2);
   });
+});
+
+describe('Ctrl+C', () => {
+  /** Starts a command that never ends by itself, then interrupts only the harness. */
+  async function interrupt(folder: string, args: string[]) {
+    const home = makeProject();
+    const child = spawn(process.execPath, [cli, ...args], {
+      cwd: folder,
+      stdio: 'ignore',
+      env: { ...process.env, HOME: home },
+    });
+    const closed = once(child, 'close');
+    const file = path.join(folder, 'pid');
+    while (!existsSync(file) || readFileSync(file, 'utf8') === '') {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    child.kill('SIGINT');
+    return { exit: await closed, pid: Number(readFileSync(file, 'utf8')) };
+  }
+
+  function isAlive(pid: number): boolean {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  test('stops the children of a run, saves its state and exits 3', async () => {
+    const folder = makeRepo({
+      ...validConfig,
+      // The sleep is a grandchild, so stopping only the shell would leave it running.
+      setup: `sh -c 'echo $$ > "$PID_FILE.tmp"; mv "$PID_FILE.tmp" "$PID_FILE"; sleep 60; true'; true`,
+    });
+    vi.stubEnv('PID_FILE', path.join(folder, 'pid'));
+    const { exit, pid } = await interrupt(folder, ['run', 'a task']);
+    vi.unstubAllEnvs();
+    expect(exit).toEqual([3, null]);
+    expect(isAlive(pid)).toBe(false);
+    const [id = ''] = readdirSync(path.join(folder, '.harness/runs'));
+    const state = readFileSync(path.join(folder, '.harness/runs', id, 'state.json'), 'utf8');
+    expect(JSON.parse(state)).toMatchObject({ status: 'stopped', step: 'setup' });
+  });
+
+  test('makes harness check exit 3', async () => {
+    const folder = makeProject(withFull('echo $$ > pid; exec sleep 60'));
+    const { exit, pid } = await interrupt(folder, ['check']);
+    expect(exit).toEqual([3, null]);
+    expect(isAlive(pid)).toBe(false);
+  });
+});
+
+test('list and clean work from the command line', () => {
+  const folder = makeRepo();
+  expect(harness(folder, 'list').stdout).toContain('No runs');
+  const result = harness(folder, 'clean', '20260101-000000-abcd');
+  expect(result.stderr).toContain('no run');
+  expect(result.status).toBe(2);
 });

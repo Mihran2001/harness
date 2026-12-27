@@ -14,6 +14,12 @@ You can only read files. Do not try to change anything.
 
 Do not plan work that the task does not ask for.
 
+The agent cannot change files that match these protected patterns. If the task needs such a change, say so in `questions`:
+
+<protected>
+{{protected}}
+</protected>
+
 <task>
 {{task}}
 </task>

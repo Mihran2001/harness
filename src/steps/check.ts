@@ -12,7 +12,8 @@ export async function check(
   command: string,
   worktree: string,
   onOutput: (text: string) => void,
+  signal: AbortSignal,
 ): Promise<CheckResult> {
-  const { code, tail } = await runCapturedCommand(command, worktree, onOutput);
+  const { code, tail } = await runCapturedCommand(command, worktree, onOutput, signal);
   return { passed: code === 0, code, tail };
 }

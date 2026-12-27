@@ -4,7 +4,7 @@
 | --- | --- |
 | 1. Contract and `harness check` | done |
 | 2. Core `harness run` | in progress |
-| 3. Safety, resume and pull requests | not started |
+| 3. Safety, resume and pull requests | in progress |
 | 4. Evals | not started |
 | 5. Review step and add-ons | not started |
 | 6. Use in a second project | not started |
@@ -40,7 +40,6 @@ Finished 2026-12-28.
 
 **Known problems**
 
-- Ctrl+C stops the command, but exit code 3 is not guaranteed until phase 3.
 - With nvm, `npm link` applies to the active Node version only.
 - Commands run through `/bin/sh`. Windows is not supported.
 - npm blocked the install script of `fsevents`, an optional dependency of the test tools. The tests work without it.
@@ -84,7 +83,41 @@ Built 2026-12-28. Not done yet.
 **Known problems**
 
 - `claude auth status` can say "logged in" although the sign-in has expired. If a run reports a sign-in error, run `claude auth login`.
-- The agent can edit `package.json` scripts and run them with `npm run`, outside the file limits. Phase 3 covers this.
+- The agent can edit `package.json` scripts and run them with `npm run`, outside the file limits. Since phase 3, the owner must accept changed scripts before the checks run.
 - New files that the checks create and git does not ignore end up in the commit.
 - Checks that leave a background process running can keep the harness waiting.
-- Ctrl+C cancels at the approval question. Elsewhere it stops the harness without saving the state. Phase 3 covers this.
+
+## Phase 3: safety, resume and pull requests
+
+Built 2026-12-28. Started on the owner's request while phase 2 still waits for the three real tasks.
+
+**Still to prove**
+
+- [ ] The real Agent SDK calls the edit hook and refuses a protected edit. Tests with a fake `query()` cannot show this.
+- [ ] `--pr` with the real `gh`. It is not installed on the owner's computer yet, so tests use a fake `gh` and a local remote.
+
+**Built**
+
+- Direct protection: a `PreToolUse` hook refuses protected edits, also through `../` and symlinks. A guard error denies the edit.
+- Final protection: all changes are compared with the protected list before the checks and before the commit.
+- Changed `package.json` scripts, in any folder, need the owner's consent.
+- `harness resume`, `harness list`, `harness clean`, `harness run --pr` and `harness run --quick`.
+- Ctrl+C stops all child processes, saves the state and exits with code 3. Also tried in a real terminal.
+- 177 tests in total. Four protections were broken on purpose in a copy, and the tests caught each one.
+
+**Decisions**
+
+- The SDK allows an edit by default if its hook fails, so the hook uses `onFailure: "block"` and also catches its own errors.
+- The harness has its own small pattern matcher. Node's `path.matchesGlob` does not match `apps/api/.env` with `.env*`, and skips hidden folders.
+- Rename detection is off when changes are compared, so a protected file that was moved away is found under its old name.
+- `state.json` stores the next step. A run repeats at most the step that was interrupted.
+- An agent step's cost counts as unknown until it is reported, so a crash cannot make it look free. `resume` asks before it continues with an unknown cost.
+- `resume` refuses runs that succeeded, are still active or have no attempts left. If the money is used up, it stops at the next agent step.
+- `--pr` checks `gh`, the remote and the base branch before the run costs money. If only the pull request fails, `resume` repeats just that.
+- `src/ask.ts`, `src/pr.ts` and `src/runs.ts` were added to the target structure.
+
+**Known problems**
+
+- Runs from phase 2 cannot be resumed or cleaned, because the state format changed. Remove their worktrees with `git worktree remove <path>`.
+- Changes to files that git ignores are not noticed, but they are never committed either.
+- An `npm run` script can change files outside the worktree. Phase 7a covers full isolation.

@@ -23,8 +23,8 @@ export interface Workspace {
   hasUncommittedChanges: boolean;
 }
 
-/** Checks the project and creates a branch and worktree for a new run. */
-export function prepare(project: string, home: string): Workspace {
+/** Fails unless the folder is the root of a git repository. */
+export function requireRoot(project: string): string {
   const root = findRoot(project);
   if (root === undefined) {
     throw new StopError(`${project} is not in a git repository.`, EXIT.usage);
@@ -32,6 +32,12 @@ export function prepare(project: string, home: string): Workspace {
   if (realpathSync(project) !== realpathSync(root)) {
     throw new StopError(`Run harness from the root of the repository: ${root}`, EXIT.usage);
   }
+  return root;
+}
+
+/** Checks the project and creates a branch and worktree for a new run. */
+export function prepare(project: string, home: string): Workspace {
+  const root = requireRoot(project);
   const baseCommit = findHead(project);
   if (baseCommit === undefined) {
     throw new StopError('The repository has no commits yet. Make one first.', EXIT.usage);
@@ -57,8 +63,9 @@ export async function setUp(
   command: string,
   worktree: string,
   onOutput: (text: string) => void,
+  signal: AbortSignal,
 ): Promise<void> {
-  const result = await runCapturedCommand(command, worktree, onOutput);
+  const result = await runCapturedCommand(command, worktree, onOutput, signal);
   if (result.code !== 0) {
     throw new StopError(`setup ${describeFailure(result)}: ${command}`, EXIT.failed);
   }

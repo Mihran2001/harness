@@ -1,10 +1,13 @@
 import path from 'node:path';
 import {
   query,
+  type HookCallback,
   type Options,
   type SDKMessage,
   type SDKResultMessage,
 } from '@anthropic-ai/claude-agent-sdk';
+
+import { messageOf } from './exit.ts';
 
 const MODEL = 'claude-sonnet-5-6';
 
@@ -21,10 +24,14 @@ export interface AgentRequest {
   /** JSON Schema for a structured answer. */
   outputSchema?: Record<string, unknown>;
   onActivity: (text: string) => void;
+  /** Returns why the agent may not edit a file, or undefined if it may. */
+  refuseEdit: (file: string) => string | undefined;
+  /** Stops the agent when aborted. */
+  signal: AbortSignal;
 }
 
 export interface AgentResult {
-  outcome: 'success' | 'turn_limit' | 'budget_limit' | 'error';
+  outcome: 'success' | 'turn_limit' | 'budget_limit' | 'stopped' | 'error';
   message: string;
   /** Estimated cost, or null when it is unknown. Never treat null as zero. */
   costUsd: number | null;
@@ -46,11 +53,17 @@ export function createAgent(runQuery: QueryFunction = query): Agent {
     let result: SDKResultMessage | undefined;
     let costUsd: number | null = null;
     let thrown: unknown;
+    const abortController = new AbortController();
+    const abort = () => {
+      abortController.abort();
+    };
+    request.signal.addEventListener('abort', abort);
+    if (request.signal.aborted) abort();
 
     try {
       for await (const message of runQuery({
         prompt: request.prompt,
-        options: buildOptions(request),
+        options: { ...buildOptions(request), abortController },
       })) {
         if (message.type === 'assistant') reportToolCalls(message, request);
         if (message.type === 'result') {
@@ -62,10 +75,14 @@ export function createAgent(runQuery: QueryFunction = query): Agent {
     } catch (error) {
       // The SDK also throws after an error result. That result is reported below.
       thrown = error;
+    } finally {
+      request.signal.removeEventListener('abort', abort);
     }
 
     return {
-      ...describeOutcome(result, thrown),
+      ...(request.signal.aborted
+        ? { outcome: 'stopped', message: 'The agent was stopped.' }
+        : describeOutcome(result, thrown)),
       costUsd,
       turns: result?.num_turns ?? 0,
       denied: result?.permission_denials.map((denial) => denial.tool_name) ?? [],
@@ -85,12 +102,47 @@ function buildOptions(request: AgentRequest): Options {
     // Without these two, claude.ai connectors and saved memory would still load.
     strictMcpConfig: true,
     env: { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' },
+    hooks: {
+      PreToolUse: [
+        {
+          matcher: 'Edit|Write|NotebookEdit',
+          hooks: [createEditHook(request.refuseEdit)],
+          // By default, the SDK allows the edit if the hook fails.
+          onFailure: 'block',
+        },
+      ],
+    },
     maxTurns: request.maxTurns,
     maxBudgetUsd: request.maxBudgetUsd,
     ...(request.outputSchema && {
       outputFormat: { type: 'json_schema', schema: request.outputSchema },
     }),
   };
+}
+
+function createEditHook(refuseEdit: AgentRequest['refuseEdit']): HookCallback {
+  return (input) => {
+    const reason = input.hook_event_name === 'PreToolUse' ? check(input.tool_input) : undefined;
+    if (reason === undefined) return Promise.resolve({});
+    return Promise.resolve({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: reason,
+      },
+    });
+  };
+
+  function check(toolInput: unknown): string | undefined {
+    try {
+      const { file_path, notebook_path } = toolInput as Record<string, unknown>;
+      const file = file_path ?? notebook_path;
+      if (typeof file !== 'string') return 'The edit was denied, because it names no file.';
+      return refuseEdit(file);
+    } catch (error) {
+      return `The edit was denied, because the protection check failed: ${messageOf(error)}`;
+    }
+  }
 }
 
 function describeOutcome(
@@ -137,8 +189,4 @@ function reportToolCalls(
         : [input['command'], input['pattern']].find((value) => typeof value === 'string');
     onActivity(detail === undefined ? block.name : `${block.name} ${detail}`);
   }
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

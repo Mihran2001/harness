@@ -1,13 +1,17 @@
+import { existsSync } from 'node:fs';
 import type { Agent, AgentRequest, AgentResult } from './agent.ts';
-import { EXIT, StopError, type ExitCode } from './exit.ts';
+import { EXIT, messageOf, StopError, stoppedByUser, type ExitCode } from './exit.ts';
+import { changedFiles, stageAll } from './git.ts';
+import { describeScriptChanges, findProtected, refuseEdit } from './guard.ts';
 import { formatCost, formatTime, openLog, type LogEvent } from './log.ts';
-import { runFolder, saveState, type RunState } from './state.ts';
-import type { Decision } from './steps/approve.ts';
+import { openPullRequest, preparePullRequest } from './pr.ts';
+import { loadState, requireInactive, runFolder, saveState, type RunState } from './state.ts';
+import { formatPlan, type Decision } from './steps/approve.ts';
 import { check } from './steps/check.ts';
 import { deliver } from './steps/deliver.ts';
 import { implement } from './steps/implement.ts';
-import { makePlan, type Plan, type PlanFeedback } from './steps/plan.ts';
-import { prepare, setUp } from './steps/prepare.ts';
+import { makePlan, type Plan } from './steps/plan.ts';
+import { prepare, requireRoot, setUp } from './steps/prepare.ts';
 
 const MAX_ATTEMPTS = 3;
 
@@ -17,165 +21,336 @@ export interface Ui {
   /** Passes on output from the project's own commands. */
   output: (text: string) => void;
   approve: (plan: Plan) => Promise<Decision>;
+  /** Asks a yes/no question. */
+  confirm: (question: string) => Promise<boolean>;
 }
 
-export interface RunOptions {
-  task: string;
+interface CommonOptions {
   folder: string;
-  /** Folder for worktrees, normally ~/.harness. */
-  home: string;
   agent: Agent;
   ui: Ui;
+  /** Stops the run when aborted. */
+  signal: AbortSignal;
+}
+
+export interface RunOptions extends CommonOptions {
+  task: string;
+  /** Folder for worktrees, normally ~/.harness. */
+  home: string;
+  /** Skips the plan approval, but not the checks or the protection. */
+  quick: boolean;
+  /** Pushes the branch and opens a pull request at the end. */
+  pr: boolean;
+}
+
+export interface ResumeOptions extends CommonOptions {
+  runId: string;
 }
 
 /** Calls the agent within the run's limits and returns its structured output. */
 export type RunAgent = (
-  request: Omit<AgentRequest, 'folder' | 'maxBudgetUsd' | 'onActivity'>,
+  request: Omit<AgentRequest, 'folder' | 'maxBudgetUsd' | 'onActivity' | 'refuseEdit' | 'signal'>,
 ) => Promise<unknown>;
 
-interface Run {
+interface Run extends CommonOptions {
   state: RunState;
   save: () => void;
   log: LogEvent;
-  agent: Agent;
-  ui: Ui;
 }
 
-/**
- * Takes one task through all steps. Throws only if the run could not start.
- * After that, every problem is reported and the worktree is kept.
- */
-export async function runTask({ task, folder, home, agent, ui }: RunOptions): Promise<ExitCode> {
-  const started = Date.now();
+/** Takes a new task through all steps. Throws only if the run could not start. */
+export async function runTask({
+  task,
+  home,
+  quick,
+  pr,
+  ...options
+}: RunOptions): Promise<ExitCode> {
+  const { folder, ui } = options;
+  requireRoot(folder);
+  const prBase = pr ? preparePullRequest(folder) : null;
   const { hasUncommittedChanges, ...workspace } = prepare(folder, home);
   const state: RunState = {
     ...workspace,
     task,
+    quick,
+    prBase,
     status: 'running',
-    startedAt: new Date(started).toISOString(),
+    step: 'setup',
+    pid: process.pid,
+    startedAt: new Date().toISOString(),
+    durationMs: 0,
     plan: null,
+    feedback: null,
     attempts: 0,
+    failedOutput: null,
+    approvedScripts: '',
     costUsd: 0,
+    unknownCosts: 0,
+    acceptedUnknownCosts: 0,
   };
-  const logFolder = runFolder(folder, state.runId);
-  const save = () => {
-    saveState(logFolder, state);
-  };
-  save();
-  const log = openLog(logFolder);
-  log('started', { runId: state.runId, task, baseCommit: state.baseCommit });
+  const run = openRun(options, state);
+  run.log('started', { runId: state.runId, task, baseCommit: state.baseCommit });
   ui.report(`run ${state.runId} started on branch ${state.branch}`);
   if (hasUncommittedChanges) {
     ui.report('warning: your uncommitted changes are not included in this run');
   }
+  return finish(run);
+}
 
+/** Continues a run after its last finished step. Throws only if that is not possible. */
+export function resumeTask({ runId, ...options }: ResumeOptions): Promise<ExitCode> {
+  requireRoot(options.folder);
+  const state = loadState(options.folder, runId);
+  requireInactive(state);
+  if (state.step === 'end') {
+    const reason = state.status === 'succeeded' ? 'already succeeded' : 'has no attempts left';
+    throw new StopError(`Run ${runId} ${reason}.`, EXIT.usage);
+  }
+  if (!existsSync(state.worktree)) {
+    throw new StopError(`The worktree of run ${runId} is gone: ${state.worktree}`, EXIT.usage);
+  }
+
+  state.status = 'running';
+  state.pid = process.pid;
+  const run = openRun(options, state);
+  run.log('resumed', { step: state.step });
+  options.ui.report(`run ${runId} continues with the step "${state.step}"`);
+  return finish(run);
+}
+
+function openRun(options: CommonOptions, state: RunState): Run {
+  const logFolder = runFolder(options.folder, state.runId);
+  const save = () => {
+    saveState(logFolder, state);
+  };
+  save();
+  return { ...options, state, save, log: openLog(logFolder) };
+}
+
+/** Does all steps that are left, then reports the result. The worktree is always kept. */
+async function finish(run: Run): Promise<ExitCode> {
+  const { state, ui, signal } = run;
+  const started = Date.now();
   let exitCode: ExitCode = EXIT.success;
-  let files = '';
   let problem = '';
   try {
-    files = await runSteps({ state, save, log, agent, ui });
+    await confirmUnknownCosts(run);
+    while (state.step !== 'end') {
+      if (signal.aborted) throw stoppedByUser();
+      await doStep(run);
+      run.save();
+    }
     state.status = 'succeeded';
-  } catch (error) {
+  } catch (caught) {
+    // Ctrl+C can also end a child process first. Wait until our own signal has arrived.
+    await new Promise((resolve) => setImmediate(resolve));
+    const error = signal.aborted ? stoppedByUser() : caught;
     exitCode = error instanceof StopError ? error.exitCode : EXIT.failed;
-    problem = error instanceof Error ? error.message : String(error);
+    problem = messageOf(error);
     state.status = exitCode === EXIT.stopped ? 'stopped' : 'failed';
   }
-  save();
-
+  const canContinue = state.step !== 'end' && state.costUsd < state.config.maxBudgetUsd;
   const durationMs = Date.now() - started;
-  log('finished', {
+  state.durationMs += durationMs;
+  run.save();
+
+  run.log('finished', {
     status: state.status,
     costUsd: state.costUsd,
+    unknownCosts: state.unknownCosts,
     durationMs,
     ...(problem && { problem }),
   });
   ui.report(
     [
       problem ? `run ${state.status}: ${problem}` : 'run succeeded',
-      ...(files ? [`changed files:\n${files}`] : []),
+      ...(problem ? [] : [`changed files:\n${changedFiles(state.worktree, state.baseCommit, 'HEAD')}`]),
       `branch: ${state.branch}`,
       `worktree: ${state.worktree}`,
-      `log: ${logFolder}`,
-      `time: ${formatTime(durationMs)}`,
-      `cost: ${formatCost(state.costUsd)}`,
+      `log: ${runFolder(run.folder, state.runId)}`,
+      `time: ${formatTime(state.durationMs)}`,
+      `cost: ${formatCost(state)}`,
+      ...(canContinue ? [`to continue: harness resume ${state.runId}`] : []),
     ].join('\n'),
   );
   return exitCode;
 }
 
-/** Runs all steps in order and returns the changed files. Throws to stop the run. */
-async function runSteps(run: Run): Promise<string> {
-  const { state, log, ui } = run;
+/** An unknown cost never counts as zero without the user's consent. */
+async function confirmUnknownCosts({ state, ui, save }: Run): Promise<void> {
+  if (state.unknownCosts === state.acceptedUnknownCosts) return;
+  const left = state.config.maxBudgetUsd - state.costUsd;
+  const agreed = await ui.confirm(
+    `The cost of ${String(state.unknownCosts)} agent step(s) in this run is unknown. ` +
+      `Going by the known costs, $${left.toFixed(2)} of $${state.config.maxBudgetUsd.toFixed(2)} ` +
+      'is left, but the run may spend more than its limit in total. Continue?',
+  );
+  if (!agreed) throw new StopError('the cost is unknown and you chose to stop', EXIT.stopped);
+  state.acceptedUnknownCosts = state.unknownCosts;
+  save();
+}
+
+/** Does the next step and moves the state on. If it throws, the step can be repeated. */
+async function doStep(run: Run): Promise<void> {
+  const { state, log, ui, signal } = run;
   const { task, worktree, config } = state;
   const runAgent: RunAgent = (request) => runAgentStep(run, request);
 
-  ui.report(`setup: ${config.setup}`);
-  await setUp(config.setup, worktree, ui.output);
-  log('setup');
+  switch (state.step) {
+    case 'setup':
+      ui.report(`setup: ${config.setup}`);
+      await setUp(config.setup, worktree, ui.output, signal);
+      log('setup');
+      state.step = 'plan';
+      return;
 
-  const plan = await planUntilApproved(run, runAgent);
-  state.plan = plan;
-  run.save();
+    case 'plan': {
+      ui.report('planning');
+      const { plan, feedback } = state;
+      const previous = plan && feedback !== null ? { plan, feedback } : undefined;
+      state.plan = await makePlan(runAgent, task, config.protected, previous);
+      state.feedback = null;
+      state.step = 'approve';
+      return;
+    }
 
-  let failedOutput: string | undefined;
-  while (state.attempts < MAX_ATTEMPTS) {
-    state.attempts += 1;
-    run.save();
-    ui.report(`implementing, attempt ${String(state.attempts)} of ${String(MAX_ATTEMPTS)}`);
-    await implement(runAgent, task, plan, failedOutput);
+    case 'approve': {
+      const plan = requirePlan(state);
+      let decision: Decision;
+      if (state.quick) {
+        ui.report(`${formatPlan(plan)}\n`);
+        decision = { kind: 'approve' };
+      } else {
+        decision = await ui.approve(plan);
+      }
+      log('approval', { decision: decision.kind, automatic: state.quick, plan });
+      if (decision.kind === 'cancel') throw new StopError('you cancelled the plan', EXIT.stopped);
+      if (decision.kind === 'feedback') {
+        state.feedback = decision.text;
+        state.step = 'plan';
+        return;
+      }
+      state.attempts = 1;
+      state.step = 'implement';
+      return;
+    }
 
-    ui.report(`checking: ${config.verify.full}`);
-    const { passed, code, tail } = await check(config.verify.full, worktree, ui.output);
-    log('check', { attempt: state.attempts, passed, code });
-    if (passed) return deliver(state, plan);
-    ui.report('the checks failed');
-    failedOutput = tail;
+    case 'implement':
+      ui.report(`implementing, attempt ${String(state.attempts)} of ${String(MAX_ATTEMPTS)}`);
+      await implement(runAgent, task, requirePlan(state), config.protected, state.failedOutput);
+      state.step = 'check';
+      return;
+
+    case 'check': {
+      await inspectChanges(run);
+      ui.report(`checking: ${config.verify.full}`);
+      const { passed, code, tail } = await check(config.verify.full, worktree, ui.output, signal);
+      log('check', { attempt: state.attempts, passed, code });
+      if (passed) {
+        state.step = 'deliver';
+        return;
+      }
+      ui.report('the checks failed');
+      if (state.attempts >= MAX_ATTEMPTS) {
+        state.step = 'end';
+        throw new StopError(
+          `the checks still fail after ${String(MAX_ATTEMPTS)} attempts. Nothing was committed.`,
+          EXIT.failed,
+        );
+      }
+      state.failedOutput = tail;
+      state.attempts += 1;
+      state.step = 'implement';
+      return;
+    }
+
+    case 'deliver':
+      // The checks run the agent's code, so look again right before the commit.
+      deliver(state, requirePlan(state), await inspectChanges(run));
+      state.step = state.prBase === null ? 'end' : 'pr';
+      return;
+
+    case 'pr': {
+      if (state.prBase !== null) {
+        ui.report('opening a pull request');
+        const address = openPullRequest(run.folder, state, requirePlan(state), state.prBase);
+        log('pr', { address });
+        ui.report(`pull request: ${address}`);
+      }
+      state.step = 'end';
+      return;
+    }
+
+    case 'end':
+      return;
   }
-  throw new StopError(
-    `the checks still fail after ${String(MAX_ATTEMPTS)} attempts. Nothing was committed.`,
-    EXIT.failed,
-  );
 }
 
-async function planUntilApproved({ state, log, ui }: Run, runAgent: RunAgent): Promise<Plan> {
-  let previous: PlanFeedback | undefined;
-  for (;;) {
-    ui.report('planning');
-    const plan = await makePlan(runAgent, state.task, previous);
-    const decision = await ui.approve(plan);
-    log('approval', { decision: decision.kind, plan });
-    if (decision.kind === 'approve') return plan;
-    if (decision.kind === 'cancel') throw new StopError('you cancelled the plan', EXIT.stopped);
-    previous = { plan, feedback: decision.text };
+/** Stops the run if protected files changed, and asks about changed scripts. Returns all changes. */
+async function inspectChanges({ state, ui, log, save }: Run): Promise<string[]> {
+  const { worktree, baseCommit, config } = state;
+  const files = stageAll(worktree, baseCommit);
+  const violations = findProtected(files, config.protected);
+  if (violations.length > 0) {
+    log('protected', { files: violations });
+    throw new StopError(
+      `protected files were changed, so nothing was committed:\n  ${violations.join('\n  ')}`,
+      EXIT.failed,
+    );
   }
+
+  const scripts = describeScriptChanges(worktree, baseCommit, files);
+  if (scripts !== '' && scripts !== state.approvedScripts) {
+    const agreed = await ui.confirm(
+      `The agent changed package.json scripts. They can change what the checks do:\n${scripts}\n` +
+        'Continue with these scripts?',
+    );
+    log('scripts', { agreed, scripts });
+    if (!agreed) throw new StopError('you did not accept the changed scripts', EXIT.stopped);
+    state.approvedScripts = scripts;
+    save();
+  }
+  return files;
+}
+
+function requirePlan({ plan }: RunState): Plan {
+  if (plan === null) throw new Error('This run has no plan.');
+  return plan;
 }
 
 async function runAgentStep(run: Run, request: Parameters<RunAgent>[0]): Promise<unknown> {
-  const { state, log, ui } = run;
-  const limit = state.config.maxBudgetUsd;
-  // costUsd cannot be null here: an unknown cost stops the run below.
-  const left = limit - (state.costUsd ?? limit);
-  if (left <= 0) throw budgetError(limit);
+  const { state, log, ui, signal, save } = run;
+  const { worktree, config } = state;
+  const left = config.maxBudgetUsd - state.costUsd;
+  if (left <= 0) throw budgetError(config.maxBudgetUsd);
 
+  // Until the step reports its cost, the cost is unknown. This also covers a crash.
+  state.unknownCosts += 1;
+  save();
   const started = Date.now();
   let result: AgentResult;
   try {
     result = await run.agent({
       ...request,
-      folder: state.worktree,
+      folder: worktree,
       maxBudgetUsd: left,
       onActivity: (text) => {
         ui.report(`  ${text}`);
       },
+      refuseEdit: (file) => refuseEdit(file, worktree, config.protected),
+      signal,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    result = { outcome: 'error', message, costUsd: null, turns: 0, denied: [] };
+    result = { outcome: 'error', message: messageOf(error), costUsd: null, turns: 0, denied: [] };
   }
 
   const { outcome, message, costUsd, turns, denied } = result;
-  state.costUsd = costUsd === null || state.costUsd === null ? null : state.costUsd + costUsd;
-  run.save();
+  if (costUsd !== null) {
+    state.costUsd += costUsd;
+    state.unknownCosts -= 1;
+  }
+  save();
   log('agent', {
     step: request.step,
     outcome,
@@ -187,8 +362,10 @@ async function runAgentStep(run: Run, request: Parameters<RunAgent>[0]): Promise
   });
 
   switch (outcome) {
+    case 'stopped':
+      throw stoppedByUser();
     case 'budget_limit':
-      throw budgetError(limit);
+      throw budgetError(config.maxBudgetUsd);
     case 'turn_limit':
       throw new StopError(
         `the ${request.step} step reached its turn limit of ${String(request.maxTurns)}`,

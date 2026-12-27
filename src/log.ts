@@ -1,5 +1,6 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
+import type { RunState } from './state.ts';
 
 export type LogEvent = (event: string, data?: Record<string, unknown>) => void;
 
@@ -12,8 +13,13 @@ export function openLog(folder: string): LogEvent {
   };
 }
 
-export function formatCost(costUsd: number | null): string {
-  return costUsd === null ? 'unknown' : `about $${costUsd.toFixed(2)} (estimate)`;
+type Costs = Pick<RunState, 'costUsd' | 'unknownCosts'>;
+
+export function formatCost({ costUsd, unknownCosts }: Costs): string {
+  const known = `$${costUsd.toFixed(2)}`;
+  return unknownCosts === 0
+    ? `about ${known} (estimate)`
+    : `at least ${known} (estimate, the cost of ${String(unknownCosts)} agent step(s) is unknown)`;
 }
 
 export function formatTime(milliseconds: number): string {

@@ -10,6 +10,8 @@ const request: AgentRequest = {
   maxTurns: 7,
   maxBudgetUsd: 1.5,
   onActivity: () => undefined,
+  refuseEdit: () => undefined,
+  signal: new AbortController().signal,
 };
 
 const success = {
@@ -144,5 +146,78 @@ describe('createAgent', () => {
     const result = await agent({ ...request, onActivity: (text) => activity.push(text) });
     expect(activity).toEqual(['Edit src/a.ts', 'Bash npm run lint']);
     expect(result.denied).toEqual(['Bash']);
+  });
+
+  describe('edit guard', () => {
+    /** Returns what the registered hook answers for one tool call. */
+    async function askHook(refuseEdit: AgentRequest['refuseEdit'], tool_input: unknown) {
+      let options: Parameters<QueryFunction>[0]['options'] | undefined;
+      const agent = createAgent((params) => {
+        options = params.options;
+        return fakeQuery([success])(params);
+      });
+      await agent({ ...request, refuseEdit });
+      const matcher = options?.hooks?.PreToolUse?.[0];
+      const answer = await matcher?.hooks[0]?.(
+        { hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input } as never,
+        undefined,
+        { signal: request.signal },
+      );
+      return { matcher, answer };
+    }
+
+    const denied = (reason: unknown) => ({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: reason,
+      },
+    });
+
+    test('covers all file editing tools and blocks if the hook itself fails', async () => {
+      const { matcher } = await askHook(() => undefined, { file_path: 'a' });
+      expect(matcher).toMatchObject({ matcher: 'Edit|Write|NotebookEdit', onFailure: 'block' });
+    });
+
+    test('refuses an edit and tells the agent why', async () => {
+      const refuse = (file: string) => (file === '.env' ? '.env is protected' : undefined);
+      expect((await askHook(refuse, { file_path: '.env' })).answer).toEqual(
+        denied('.env is protected'),
+      );
+      expect((await askHook(refuse, { notebook_path: '.env' })).answer).toEqual(
+        denied('.env is protected'),
+      );
+      expect((await askHook(refuse, { file_path: 'a.ts' })).answer).toEqual({});
+    });
+
+    test('denies when the guard throws', async () => {
+      const broken = () => {
+        throw new Error('guard bug');
+      };
+      expect((await askHook(broken, { file_path: 'a.ts' })).answer).toEqual(
+        denied(expect.stringContaining('guard bug')),
+      );
+    });
+
+    test('denies an edit without a file path', async () => {
+      expect((await askHook(() => undefined, {})).answer).toEqual(denied(expect.any(String)));
+    });
+  });
+
+  test('reports a stop with an unknown cost when the user aborts', async () => {
+    const user = new AbortController();
+    const agent = createAgent(async function* ({ options }) {
+      yield* [];
+      const aborted = new Promise((resolve) => {
+        options.abortController?.signal.addEventListener('abort', resolve);
+      });
+      user.abort();
+      await aborted;
+      throw new Error('aborted');
+    });
+    expect(await agent({ ...request, signal: user.signal })).toMatchObject({
+      outcome: 'stopped',
+      costUsd: null,
+    });
   });
 });

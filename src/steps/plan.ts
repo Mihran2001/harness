@@ -5,7 +5,7 @@ import type { RunAgent } from '../workflow.ts';
 
 const text = z.string().regex(/\S/);
 
-const planSchema = z.strictObject({
+export const planSchema = z.strictObject({
   summary: text,
   steps: z.array(text).min(1),
   files: z.array(text),
@@ -25,11 +25,16 @@ export interface PlanFeedback {
 export async function makePlan(
   runAgent: RunAgent,
   task: string,
+  protectedFiles: string[],
   previous?: PlanFeedback,
 ): Promise<Plan> {
   const output = await runAgent({
     step: 'plan',
-    prompt: renderPrompt('plan.md', { task, previous: previous ? describePrevious(previous) : '' }),
+    prompt: renderPrompt('plan.md', {
+      task,
+      protected: protectedFiles.join('\n'),
+      previous: previous ? describePrevious(previous) : '',
+    }),
     tools: ['Read', 'Glob', 'Grep'],
     // Read rules also cover Glob and Grep. "./" keeps them inside the worktree.
     allowedTools: ['Read(./**)'],

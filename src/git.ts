@@ -48,14 +48,49 @@ export function addWorktree(folder: string, worktree: string, branch: string, co
   git(folder, ['worktree', 'add', '-b', branch, worktree, commit]);
 }
 
-/** Commits everything in the folder. The project's git hooks run as usual. */
-export function commitAll(folder: string, message: string): void {
-  git(folder, ['add', '-A']);
+/** Commits what is staged. The project's git hooks run as usual. */
+export function commitStaged(folder: string, message: string): void {
   git(folder, ['commit', '-F', '-'], message);
+}
+
+/**
+ * Stages everything and lists each path that would be committed on top of a commit.
+ * Without rename detection, a moved file is listed under its old and its new name.
+ */
+export function stageAll(folder: string, commit: string): string[] {
+  git(folder, ['add', '-A']);
+  const output = git(folder, ['diff', '--cached', '--no-renames', '--name-only', '-z', commit]);
+  return output.split('\0').filter((file) => file !== '');
 }
 
 export function changedFiles(folder: string, from: string, to: string): string {
   return git(folder, ['diff', '--name-status', from, to]);
+}
+
+export function removeWorktree(folder: string, worktree: string): void {
+  git(folder, ['worktree', 'remove', '--force', worktree]);
+}
+
+/** Deletes a branch if it has no commits after the given one. Returns true if it did. */
+export function deleteEmptyBranch(folder: string, branch: string, commit: string): boolean {
+  git(folder, ['worktree', 'prune']);
+  const { stdout } = tryGit(folder, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]);
+  if (stdout.trimEnd() !== commit) return false;
+  git(folder, ['branch', '-D', branch]);
+  return true;
+}
+
+/** Returns the current branch, or undefined if no branch is checked out. */
+export function currentBranch(folder: string): string | undefined {
+  return git(folder, ['branch', '--show-current']) || undefined;
+}
+
+export function isOnRemote(folder: string, remote: string, branch: string): boolean {
+  return tryGit(folder, ['ls-remote', '--exit-code', remote, `refs/heads/${branch}`]).status === 0;
+}
+
+export function pushBranch(folder: string, remote: string, branch: string): void {
+  git(folder, ['push', remote, `refs/heads/${branch}:refs/heads/${branch}`]);
 }
 
 /** Ignores a pattern in this repository only, without changing .gitignore. */
