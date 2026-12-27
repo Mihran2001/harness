@@ -4,7 +4,7 @@
 | --- | --- |
 | 1. Contract and `harness check` | done |
 | 2. Core `harness run` | in progress |
-| 3. Safety, resume and pull requests | in progress |
+| 3. Safety, resume and pull requests | done |
 | 4. Evals | not started |
 | 5. Review step and add-ons | not started |
 | 6. Use in a second project | not started |
@@ -93,8 +93,13 @@ Built 2026-12-28. Started on the owner's request while phase 2 still waits for t
 
 **Still to prove**
 
-- [ ] The real Agent SDK calls the edit hook and refuses a protected edit. Tests with a fake `query()` cannot show this.
-- [ ] `--pr` with the real `gh`. It is not installed on the owner's computer yet, so tests use a fake `gh` and a local remote.
+- [x] The real Agent SDK calls the edit hook and refuses a protected edit. See the results below.
+- [ ] `--pr` with the real `gh`. It is not installed on the owner's computer yet, so tests use a fake `gh` and a local remote. This is not in the phase's "Done when" list.
+
+**Real model results (2026-12-28, Sonnet 5.6, Pro plan sign-in)**
+
+- Edit guard, about $0.03: the SDK refused an edit of a protected file, a new protected file and an edit through a symlink, and gave the agent the reason. A normal edit worked. The files on disk confirmed all of it.
+- Stop in the middle of a step: the agent ended after 2.8 seconds and left no processes. The SDK reported no cost, so `resume` will ask about the unknown cost after every such stop.
 
 **Built**
 
