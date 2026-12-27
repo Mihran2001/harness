@@ -1,0 +1,113 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { z } from 'zod';
+
+const FILE_NAME = 'harness.json';
+
+const text = z.string().regex(/\S/, 'must not be blank');
+
+const configSchema = z.strictObject({
+  setup: text,
+  verify: z.strictObject({ quick: text, full: text }),
+  protected: z.array(text),
+  maxBudgetUsd: z.number().positive('must be greater than 0'),
+});
+
+export type Config = z.infer<typeof configSchema>;
+
+/** A problem with harness.json that the user can fix. The message is shown as is. */
+export class ConfigError extends Error {}
+
+const examples: Record<string, string> = {
+  setup: '"setup": "npm ci"',
+  verify: '"verify": { "quick": "npm run lint", "full": "npm test" }',
+  'verify.quick': '"quick": "npm run lint"',
+  'verify.full': '"full": "npm test"',
+  protected: '"protected": [".env*"]',
+  maxBudgetUsd: '"maxBudgetUsd": 5',
+};
+
+export function loadConfig(folder: string): Config {
+  const data = parseJson(readConfigFile(folder));
+  if (typeOf(data) !== 'object') {
+    throw new ConfigError(`${FILE_NAME} must contain a JSON object, got ${typeOf(data)}.`);
+  }
+
+  const result = configSchema.safeParse(data);
+  if (!result.success) {
+    const problems = result.error.issues.flatMap((issue) => describeIssue(issue, data));
+    throw new ConfigError(
+      [`${FILE_NAME} is invalid:`, ...problems.map((problem) => `  ${problem}`)].join('\n'),
+    );
+  }
+  return result.data;
+}
+
+function readConfigFile(folder: string): string {
+  try {
+    return readFileSync(path.join(folder, FILE_NAME), 'utf8');
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      throw new ConfigError(
+        `${FILE_NAME} was not found in ${folder}.\n` +
+          'Run harness from your project folder, or copy templates/harness.json from my-harness there.',
+      );
+    }
+    throw new ConfigError(`${FILE_NAME} could not be read: ${messageOf(error)}`);
+  }
+}
+
+function parseJson(content: string): unknown {
+  try {
+    return JSON.parse(content);
+  } catch (error) {
+    throw new ConfigError(
+      `${FILE_NAME} is not valid JSON: ${messageOf(error)}\n` +
+        'Look for a missing or extra comma, quote or bracket.',
+    );
+  }
+}
+
+function describeIssue(issue: z.core.$ZodIssue, data: unknown): string[] {
+  if (issue.code === 'unrecognized_keys') {
+    return issue.keys.map(
+      (key) =>
+        `${fieldName([...issue.path, key])}: unknown field. Remove it or correct the spelling.`,
+    );
+  }
+
+  const field = fieldName(issue.path);
+  const example = examples[field] ?? examples[String(issue.path[0])] ?? '';
+  if (issue.code !== 'invalid_type') {
+    return [`${field}: ${issue.message}. For example: ${example}`];
+  }
+
+  const value = valueAt(data, issue.path);
+  if (value === undefined) {
+    return [`${field}: missing. Add it, for example: ${example}`];
+  }
+  return [`${field}: expected ${issue.expected}, got ${typeOf(value)}. For example: ${example}`];
+}
+
+function fieldName(keys: PropertyKey[]): string {
+  return keys
+    .map((key) => (typeof key === 'number' ? `[${String(key)}]` : `.${String(key)}`))
+    .join('')
+    .replace(/^\./, '');
+}
+
+function valueAt(data: unknown, keys: PropertyKey[]): unknown {
+  return keys.reduce<unknown>(
+    (value, key) => (value as Record<PropertyKey, unknown>)[key],
+    data,
+  );
+}
+
+function typeOf(value: unknown): string {
+  if (value === null) return 'null';
+  return Array.isArray(value) ? 'array' : typeof value;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

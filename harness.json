@@ -1,0 +1,9 @@
+{
+  "setup": "npm ci",
+  "verify": {
+    "quick": "npm run lint && npm run typecheck",
+    "full": "npm run lint && npm run typecheck && npm test"
+  },
+  "protected": [".env*", "migrations/**", ".github/**", "harness.json"],
+  "maxBudgetUsd": 5
+}
