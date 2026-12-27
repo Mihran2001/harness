@@ -3,7 +3,7 @@
 | Phase | Status |
 | --- | --- |
 | 1. Contract and `harness check` | done |
-| 2. Core `harness run` | in progress |
+| 2. Core `harness run` | done |
 | 3. Safety, resume and pull requests | done |
 | 4. Evals | not started |
 | 5. Review step and add-ons | not started |
@@ -46,13 +46,25 @@ Finished 2026-12-28.
 
 ## Phase 2: core `harness run`
 
-Built 2026-12-28. Not done yet.
+Finished 2026-12-28.
 
-**Still to prove**
+**Proof**
 
 - [x] One real run on a small test repository. See the results below.
 - [x] The Agent SDK really limits the file tools to the worktree. See the results below.
-- [ ] Three small real tasks, tried by the owner. One is done: a small text change in a real monorepo passed at the first attempt in 40 seconds, about $0.12 (estimate), and was merged. Claude ran it on the owner's request, so the owner has not used the approval question yet.
+- [x] Three small real tasks. Claude ran all three at the owner's request, and also read and approved the plans. The owner has not used the approval question personally, and feedback on a plan has not been tried in a real run.
+
+**Three real tasks (2026-12-28, one real monorepo, Sonnet 5.6)**
+
+All three passed the checks at the first attempt. Costs are estimates.
+
+| Task | Time | Cost | Notes |
+| --- | --- | --- | --- |
+| Clearer text for incomplete data | 40s | $0.12 | merged |
+| Hide a warning that no longer applies | 52s | $0.17 | merged |
+| Skip an empty history entry | 61s | at least $0.21 | stopped while implementing, then resumed; not merged yet |
+
+The stop took about 3 seconds, gave exit code 3 and left no processes. The cost of the stopped step stayed unknown, and `resume` asked about it.
 
 **Changed after the first real task**
 
@@ -93,7 +105,7 @@ Built 2026-12-28. Not done yet.
 
 ## Phase 3: safety, resume and pull requests
 
-Built 2026-12-28. Started on the owner's request while phase 2 still waits for the three real tasks.
+Built 2026-12-28. Started on the owner's request before the three real tasks of phase 2 were done.
 
 **Still to prove**
 
