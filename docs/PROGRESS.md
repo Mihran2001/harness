@@ -237,6 +237,7 @@ Three harder tasks from one private project, one run each per eval, none interru
 
 - **Neither part raised the pass rate or lowered the cost.** The pass rate could not rise, because the tasks were too easy. So the evals do not show what the review does with wrong solutions.
 - The review reported no serious problems and one minor one. The minor one is real: it led to an older bug that is still in the project, and a test confirmed it. There were no false alarms.
+- The times are not a fair comparison. Setup and checks, which use no model, were also slower during the Graphify eval, and another program overloaded the computer right after it.
 - With Graphify, one task cost 20% more, one 4% less and one 19% less. With one run each, that can be chance.
 - The agents searched the map only four times in three runs. Three of the searches were in the plan step. Otherwise they read and searched files as usual.
 - With Graphify, the plan step also gets a shell. It used it to read project files with commands such as `cat`, which the Agent SDK allows without asking. It changed nothing, and one shell command was refused.
@@ -266,3 +267,4 @@ Three harder tasks from one private project, one run each per eval, none interru
 - With Graphify, the plan step's shell can also run other commands that only read. It has not been tested whether they can read outside the worktree.
 - The fix after a review is not reviewed again.
 - The reviewer sees at most the first 100,000 characters of a diff. It is told when a diff was cut.
+- On an overloaded computer, eval tests can reach the 5-second test limit. They passed there with `npx vitest run --testTimeout=60000 --maxWorkers=4`.
