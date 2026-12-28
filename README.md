@@ -25,7 +25,7 @@ To remove the command, run `npm uninstall -g my-harness`.
 
 ## Set up a project
 
-Copy [templates/harness.json](templates/harness.json) into the project's root folder and adjust it. All fields are required, and unknown fields are errors.
+Copy [templates/harness.json](templates/harness.json) into the project's root folder and adjust it. All fields in this table are required, and unknown fields are errors.
 
 | Field | Meaning |
 | --- | --- |
@@ -34,6 +34,13 @@ Copy [templates/harness.json](templates/harness.json) into the project's root fo
 | `verify.full` | All checks |
 | `protected` | File patterns that the agent must not change |
 | `maxBudgetUsd` | Money limit for one run, in US dollars |
+
+Two optional fields turn on extra parts. Both are off by default, because evals have not yet shown that they help:
+
+| Field | Effect of `true` |
+| --- | --- |
+| `review` | After the checks pass, a second agent reviews the result. It can only read, and it does not see the first agent's conversation. Serious problems go back to be fixed once, and the checks run again. Minor ones are only shown. |
+| `graphify` | Makes a map of the code before planning, which the agents can search. Needs the `graphify` command. Making the map uses no model. |
 
 ### Protected files
 
@@ -63,7 +70,7 @@ harness run "Add a --version option"
 1. **Prepare:** creates the branch `harness/<run-id>` and a worktree in `~/.harness/worktrees/`, then runs `setup`. Uncommitted changes and ignored files such as `.env` are not included.
 2. **Plan:** the agent reads the code and suggests a plan.
 3. **Approve:** you approve the plan, give feedback or cancel.
-4. **Implement and check:** the agent makes the changes and the harness runs `verify.full`. There are 3 attempts in total.
+4. **Implement and check:** the agent makes the changes and the harness runs `verify.full`. There are 3 attempts in total, and one more if a review finds serious problems.
 5. **Deliver:** the harness commits the result on the run's branch. It pushes only with `--pr`.
 
 The output of setup and checks is shown only if they fail, and then only the end of it. The full output, the state and the event log are in `.harness/runs/<run-id>/` in your project. Worktrees are kept after every run.
@@ -135,6 +142,8 @@ A task is a fix that you have already made, with tests that prove it:
 ```
 
 - `start` is the commit before your fix, and `solution` is the fix. The test files are taken from `solution`.
+- `"sides": ["harness"]` next to `maxBudgetUsd` leaves out the plain call. `"rounds": 1` runs everything once instead of 3 times. You can raise it later and go on with `--continue`.
+- With `"review": true` in `config`, the report also compares the versions before and after the review. Both come from the same run.
 - `config` has the same fields as `harness.json`. Its `maxBudgetUsd` is the limit for one run. The one at the top is for the whole eval, and a run starts only if its own limit still fits.
 - Every run works in a new copy without the project's history. The tests are added after the agent has finished. Your project is not changed.
 - A run passes if the agent finishes by itself and the hidden tests pass. Technical problems, such as a usage limit, stop the eval, and `--continue` repeats that run.

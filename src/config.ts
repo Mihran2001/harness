@@ -12,6 +12,10 @@ export const configSchema = z.strictObject({
   verify: z.strictObject({ quick: text, full: text }),
   protected: z.array(text),
   maxBudgetUsd: z.number().positive('must be greater than 0'),
+  /** Lets a second agent review the result before the commit. Off by default. */
+  review: z.boolean().optional(),
+  /** Lets the agents search a code map made by Graphify. Off by default. */
+  graphify: z.boolean().optional(),
 });
 
 export type Config = z.infer<typeof configSchema>;
@@ -26,6 +30,8 @@ const examples: Record<string, string> = {
   'verify.full': '"full": "npm test"',
   protected: '"protected": [".env*"]',
   maxBudgetUsd: '"maxBudgetUsd": 5',
+  review: '"review": true',
+  graphify: '"graphify": true',
 };
 
 export function loadConfig(folder: string): Config {

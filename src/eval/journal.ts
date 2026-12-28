@@ -2,10 +2,10 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, write
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import type { EvalTask } from './tasks.ts';
+import { SIDES, type EvalFile, type EvalTask } from './tasks.ts';
 
-export const ROUNDS = 3;
-export const SIDES = ['harness', 'plain'] as const;
+/** Which runs an eval has. */
+export type Scope = Pick<EvalFile, 'tasks' | 'sides' | 'rounds'>;
 
 const keySchema = z.strictObject({
   task: z.string(),
@@ -27,6 +27,17 @@ const entrySchema = z.discriminatedUnion('event', [
     durationMs: z.number(),
     costUsd: z.number(),
     reason: z.string(),
+    /** Only if the harness reviewed the result. */
+    review: z
+      .strictObject({
+        /** The hidden tests pass with the version before the review. */
+        passedBefore: z.boolean(),
+        serious: z.number(),
+        minor: z.number(),
+        /** Cost of the review and everything after it. */
+        costUsd: z.number(),
+      })
+      .optional(),
   }),
   keySchema.extend({
     event: z.literal('interrupted'),
@@ -59,15 +70,15 @@ export function addEntry(journal: Journal, entry: Entry): void {
 }
 
 /** Finds the newest eval of exactly these tasks that still has runs left. */
-export function findUnfinished(evals: string, tasks: EvalTask[]): Journal | undefined {
+export function findUnfinished(evals: string, scope: Scope): Journal | undefined {
   const ids = existsSync(evals) ? readdirSync(evals).sort().reverse() : [];
   for (const id of ids) {
     const folder = path.join(evals, id);
     const saved = path.join(folder, 'eval.json');
     if (!existsSync(saved)) continue;
-    if (!isDeepStrictEqual(JSON.parse(readFileSync(saved, 'utf8')), tasks)) continue;
+    if (!isDeepStrictEqual(JSON.parse(readFileSync(saved, 'utf8')), scope.tasks)) continue;
     const journal = { folder, entries: readEntries(path.join(folder, 'runs.jsonl')) };
-    if (remainingRuns(tasks, journal.entries).length > 0) return journal;
+    if (remainingRuns(scope, journal.entries).length > 0) return journal;
   }
   return undefined;
 }
@@ -84,13 +95,13 @@ export function finishedRuns(entries: Entry[]): FinishedRun[] {
 
 /** Lists the runs to do, round by round, so that an early stop leaves both sides comparable. */
 export function remainingRuns(
-  tasks: EvalTask[],
+  { tasks, sides, rounds: count }: Scope,
   entries: Entry[],
 ): { task: EvalTask; side: RunKey['side']; round: number }[] {
   const done = new Set(finishedRuns(entries).map(keyOf));
-  const rounds = Array.from({ length: ROUNDS }, (_, index) => index + 1);
+  const rounds = Array.from({ length: count }, (_, index) => index + 1);
   return rounds
-    .flatMap((round) => tasks.flatMap((task) => SIDES.map((side) => ({ task, side, round }))))
+    .flatMap((round) => tasks.flatMap((task) => sides.map((side) => ({ task, side, round }))))
     .filter(({ task, side, round }) => !done.has(keyOf({ task: task.name, side, round })));
 }
 

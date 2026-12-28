@@ -12,6 +12,7 @@ import {
   readCommittedFile,
   uncommittedChanges,
 } from '../git.ts';
+import { requireGraphify } from '../graphify.ts';
 
 export interface Workspace {
   runId: string;
@@ -46,6 +47,7 @@ export function prepare(project: string, home: string, given?: Config): Workspac
     throw new StopError('The repository has no commits yet. Make one first.', EXIT.usage);
   }
   const config = given ?? readConfig(project, baseCommit);
+  if (config.graphify === true) requireGraphify();
 
   excludeLocally(project, '.harness/');
   const runId = createRunId();

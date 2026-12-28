@@ -13,6 +13,9 @@ export interface Options {
   setup?: string;
   total?: number;
   limit?: number;
+  /** More fields for the eval file and for the task's config. */
+  extra?: { sides?: string[]; rounds?: number };
+  config?: { review?: boolean };
 }
 
 /** A project whose second commit is the real fix, and an eval file with one task for it. */
@@ -22,6 +25,8 @@ export function makeEval({
   setup = 'true',
   total = 100,
   limit = 1,
+  extra = {},
+  config = {},
 }: Options = {}) {
   const repo = makeRepo({ old: 'config' });
   const start = git(repo, 'rev-parse', 'HEAD');
@@ -34,6 +39,7 @@ export function makeEval({
   const file = path.join(home, 'tasks.json');
   const content = {
     maxBudgetUsd: total,
+    ...extra,
     tasks: [
       {
         name: 'greeting',
@@ -43,7 +49,7 @@ export function makeEval({
         solution: git(repo, 'rev-parse', 'HEAD'),
         tests: [HIDDEN],
         prove: `sh ${HIDDEN}`,
-        config: { setup, verify: { quick: 'true', full }, protected: ['.env*'], maxBudgetUsd: limit },
+        config: { setup, verify: { quick: 'true', full }, protected: ['.env*'], maxBudgetUsd: limit, ...config },
       },
     ],
   };
@@ -69,17 +75,20 @@ interface Setup {
   /** What the harness's implement step does. */
   implement?: Fake;
   plain?: Fake;
+  /** What the review step answers. */
+  findings?: object[];
   confirm?: boolean;
   resume?: boolean;
   signal?: AbortSignal;
 }
 
-/** Runs an eval with a fake agent. The plan costs $0.10, everything else $0.20. */
+/** Runs an eval with a fake agent. Plan and review cost $0.10, everything else $0.20. */
 export async function evaluate({
   file,
   home,
   implement = writes('done.txt'),
   plain = writes('done.txt'),
+  findings = [],
   confirm = true,
   resume = false,
   signal = new AbortController().signal,
@@ -96,6 +105,9 @@ export async function evaluate({
       requests.push(request);
       const base = { outcome: 'success' as const, message: '', turns: 1, denied: [] };
       if (request.step === 'plan') return Promise.resolve({ ...base, costUsd: 0.1, output: plan });
+      if (request.step === 'review') {
+        return Promise.resolve({ ...base, costUsd: 0.1, output: { findings } });
+      }
       const step = request.step === 'plain' ? plain : implement;
       return Promise.resolve({ ...base, costUsd: 0.2, ...step(request) });
     },

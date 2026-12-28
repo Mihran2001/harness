@@ -6,7 +6,7 @@
 | 2. Core `harness run` | done |
 | 3. Safety, resume and pull requests | done |
 | 4. Evals | done |
-| 5. Review step and add-ons | not started |
+| 5. Review step and add-ons | in progress |
 | 6. Use in a second project | not started |
 | 7a. Isolation | not started |
 | 7b. Long tasks | not started |
@@ -214,3 +214,38 @@ Together with tasks 1, 4 and 5 from the first eval, **the harness passed 15 of 1
 - Files marked `export-ignore` in `.gitattributes` are missing from the copies. `--check` shows if a project needs them.
 - `--check` cannot tell if a hidden test expects something that the request does not say. Compare every assertion with the request before an eval.
 - Times include the time that the computer sleeps. Closing the lid stops the work, even with `caffeinate`.
+
+## Phase 5: review step and add-ons
+
+Built 2026-12-28. Not done yet.
+
+**Still to prove**
+
+- [ ] Eval results with and without the review are written here.
+- [ ] Eval results with and without Graphify are written here.
+- [ ] The owner has decided what stays.
+
+**Built**
+
+- `"review": true` in `harness.json`: a second agent that can only read sees the task, plan, diff and check output. Serious findings go back to the implement step once, with one extra attempt. `harness resume` continues with the review.
+- `"graphify": true`: the harness makes a code map before planning, and the plan and implement steps may search it.
+- `harness eval` can run only one side, start with fewer rounds, and compare the versions before and after the review.
+- Eval times no longer include the time that the computer sleeps.
+- 251 tests, all with a fake agent. Eight rules were broken on purpose in copies, and the tests caught all eight.
+- Three harder tasks from one private project for the evals. `--check` passes for all three.
+- The real `graphify` command was tried in a full run with a fake agent. The map took 2 to 4 seconds and did not become part of the commit.
+
+**Decisions**
+
+- Both parts are off by default until an eval shows that they help.
+- The version before the review is saved and tested in a clean copy. So one run shows both results, and chance differences between runs do not matter.
+- Graphify is started by the harness and not loaded as a skill. Its skill can only be started by a user. The map is kept in `.harness/runs/<run-id>/graph/`.
+- The reviewer does not get the map, because it shows the code before the change.
+- There are no other add-ons and no general plugin setting.
+- The prompts of the plan and implement steps are unchanged when both parts are off, so earlier eval results stay comparable.
+
+**Known problems**
+
+- It is not yet proven that the Agent SDK allows the `graphify` commands in a real run. The first real run must show it.
+- The fix after a review is not reviewed again.
+- The reviewer sees at most the first 100,000 characters of a diff. It is told when a diff was cut.

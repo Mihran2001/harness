@@ -5,6 +5,8 @@ import { ConfigError, configSchema } from '../config.ts';
 import { messageOf } from '../exit.ts';
 import { hasCommit, readCommittedFile } from '../git.ts';
 
+export const SIDES = ['harness', 'plain'] as const;
+
 const text = z.string().regex(/\S/, 'must not be blank');
 const commit = z.string().regex(/^[0-9a-f]{7,40}$/, 'must be a commit id');
 
@@ -28,6 +30,14 @@ const taskSchema = z.strictObject({
 const fileSchema = z.strictObject({
   /** Money limit for the whole eval. */
   maxBudgetUsd: z.number().positive('must be greater than 0'),
+  /** What to compare. Both by default. */
+  sides: z
+    .array(z.enum(SIDES))
+    .min(1)
+    .refine((sides) => new Set(sides).size === sides.length, 'sides must not repeat')
+    .default([...SIDES]),
+  /** How often each side does each task. More can be added later with --continue. */
+  rounds: z.number().int().min(1).default(3),
   tasks: z.array(taskSchema).min(1),
 });
 

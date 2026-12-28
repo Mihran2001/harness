@@ -108,7 +108,20 @@ export function exportCommit(folder: string, commit: string, target: string): vo
 /** Returns all changes since a commit, including new files, as a patch. */
 export function createPatch(folder: string, commit: string): string {
   git(folder, ['add', '-A']);
-  return `${git(folder, ['diff', '--cached', '--binary', commit])}\n`;
+  // Not trimmed, because a patch can end with a blank line that belongs to it.
+  const { status, stdout, stderr } = tryGit(folder, ['diff', '--cached', '--binary', commit]);
+  if (status !== 0) throw new Error(`git diff failed: ${stderr.trim()}`);
+  return stdout;
+}
+
+/** Applies a patch to a folder's files, without staging them. */
+export function applyPatch(folder: string, patch: string): void {
+  if (patch !== '') git(folder, ['apply', '--whitespace=nowarn', '-'], patch);
+}
+
+/** Returns the staged changes since a commit for reading, without the content of binary files. */
+export function stagedDiff(folder: string, commit: string): string {
+  return git(folder, ['diff', '--cached', commit]);
 }
 
 /** Returns the current branch, or undefined if no branch is checked out. */

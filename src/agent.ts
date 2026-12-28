@@ -13,7 +13,7 @@ const MODEL = 'claude-sonnet-5-6';
 
 export interface AgentRequest {
   /** "plain" is the single call that evals compare the harness with. */
-  step: 'plan' | 'implement' | 'plain';
+  step: 'plan' | 'implement' | 'review' | 'plain';
   prompt: string;
   folder: string;
   /** Tools the agent can see. */

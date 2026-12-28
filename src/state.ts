@@ -5,13 +5,24 @@ import { z } from 'zod';
 import { configSchema } from './config.ts';
 import { EXIT, StopError } from './exit.ts';
 import { planSchema } from './steps/plan.ts';
+import { findingSchema } from './steps/review.ts';
 
 const stateSchema = z.strictObject({
   runId: z.string(),
   task: z.string(),
   status: z.enum(['running', 'succeeded', 'failed', 'stopped']),
   /** The next step to do. "end" means that nothing is left to do or to try. */
-  step: z.enum(['setup', 'plan', 'approve', 'implement', 'check', 'deliver', 'pr', 'end']),
+  step: z.enum([
+    'setup',
+    'plan',
+    'approve',
+    'implement',
+    'check',
+    'review',
+    'deliver',
+    'pr',
+    'end',
+  ]),
   /** The harness process that works, or last worked, on this run. */
   pid: z.number(),
   baseCommit: z.string(),
@@ -31,6 +42,8 @@ const stateSchema = z.strictObject({
   attempts: z.number(),
   /** The end of the last failed check's output. */
   failedOutput: z.string().nullable(),
+  /** What the review found, or null if there was none. Missing in older runs. */
+  review: z.array(findingSchema).nullable().default(null),
   /** The script changes that the user has accepted. */
   approvedScripts: z.string(),
   /** Estimated cost of all steps whose cost is known. */

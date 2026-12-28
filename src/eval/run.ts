@@ -1,16 +1,17 @@
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Agent, AgentResult } from '../agent.ts';
+import type { Agent, AgentRequest, AgentResult } from '../agent.ts';
 import { EXIT, messageOf, StopError, type ExitCode } from '../exit.ts';
-import { createPatch, findHead } from '../git.ts';
+import { applyPatch, createPatch, findHead } from '../git.ts';
 import { refuseEdit } from '../guard.ts';
 import { openOutputLog } from '../log.ts';
 import { renderPrompt } from '../prompts.ts';
 import { findRunIds, loadState, runFolder } from '../state.ts';
 import { check } from '../steps/check.ts';
 import { IMPLEMENT_ACCESS } from '../steps/implement.ts';
-import { PLAN_TURNS } from '../steps/plan.ts';
+import { PLAN_ACCESS } from '../steps/plan.ts';
 import { createRunId, setUp } from '../steps/prepare.ts';
+import { findSerious, REVIEWED_PATCH, type Finding } from '../steps/review.ts';
 import { MAX_ATTEMPTS, runTask, type Ui } from '../workflow.ts';
 import { addHiddenTests, makeCopy, removeFolder } from './copy.ts';
 import {
@@ -20,14 +21,17 @@ import {
   nextFolder,
   remainingRuns,
   sumSpending,
+  type FinishedRun,
   type Journal,
   type RunKey,
+  type Scope,
 } from './journal.ts';
 import { buildReport, formatSpending } from './report.ts';
 import { loadTasks, type EvalTask } from './tasks.ts';
+import { startAwakeTimer } from './timer.ts';
 
 /** As many turns as all of the harness's steps have together. */
-const PLAIN_TURNS = PLAN_TURNS + MAX_ATTEMPTS * IMPLEMENT_ACCESS.maxTurns;
+const PLAIN_TURNS = PLAN_ACCESS.maxTurns + MAX_ATTEMPTS * IMPLEMENT_ACCESS.maxTurns;
 
 export interface EvalOptions {
   file: string;
@@ -40,16 +44,17 @@ export interface EvalOptions {
   signal: AbortSignal;
 }
 
-/** Runs every task several times with the harness and with one plain agent call. */
+/** Runs every task several times with the harness, with one plain agent call, or with both. */
 export async function runEval(options: EvalOptions): Promise<ExitCode> {
   const { file, home, resume, ui, signal } = options;
-  const { tasks, maxBudgetUsd } = loadTasks(file);
+  const { maxBudgetUsd, ...scope } = loadTasks(file);
+  const { tasks } = scope;
   const evals = path.join(home, 'evals');
-  const earlier = resume ? findUnfinished(evals, tasks) : undefined;
+  const earlier = resume ? findUnfinished(evals, scope) : undefined;
   if (resume && !earlier) {
     throw new StopError('There is no unfinished eval of exactly these tasks.', EXIT.usage);
   }
-  if (!(await confirmCost(ui, tasks, maxBudgetUsd, earlier))) {
+  if (!(await confirmCost(ui, scope, maxBudgetUsd, earlier))) {
     ui.report('nothing was started');
     return EXIT.stopped;
   }
@@ -57,7 +62,7 @@ export async function runEval(options: EvalOptions): Promise<ExitCode> {
   const journal = earlier ?? createJournal(path.join(evals, createRunId()), tasks);
   const report = path.join(journal.folder, 'report.md');
   const saveReport = () => {
-    writeFileSync(report, buildReport(tasks, journal.entries));
+    writeFileSync(report, buildReport(scope, journal.entries));
   };
   const end = (exitCode: ExitCode, message: string) => {
     ui.report(
@@ -74,7 +79,7 @@ export async function runEval(options: EvalOptions): Promise<ExitCode> {
   const isStopped = () => signal.aborted;
 
   saveReport();
-  const runs = remainingRuns(tasks, journal.entries);
+  const runs = remainingRuns(scope, journal.entries);
   for (const [index, { task, side, round }] of runs.entries()) {
     if (isStopped()) return end(EXIT.stopped, 'eval stopped: you stopped it');
     const { costUsd } = sumSpending(tasks, journal.entries);
@@ -96,14 +101,14 @@ export async function runEval(options: EvalOptions): Promise<ExitCode> {
 
 function confirmCost(
   ui: EvalOptions['ui'],
-  tasks: EvalTask[],
+  scope: Scope,
   limit: number,
   earlier: Journal | undefined,
 ): Promise<boolean> {
   const entries = earlier?.entries ?? [];
-  const runs = remainingRuns(tasks, entries);
+  const runs = remainingRuns(scope, entries);
   const sum = runs.reduce((total, { task }) => total + task.config.maxBudgetUsd, 0);
-  const spent = sumSpending(tasks, entries).costUsd;
+  const spent = sumSpending(scope.tasks, entries).costUsd;
   return ui.confirm(
     `This starts up to ${String(runs.length)} agent runs. With their own limits they could cost ` +
       `$${sum.toFixed(2)} together. The whole eval stops at $${limit.toFixed(2)}` +
@@ -125,15 +130,21 @@ async function recordRun(
   const logs = path.join(journal.folder, folder);
   mkdirSync(logs, { recursive: true });
   const work = path.join(home, 'evals', 'work', path.basename(journal.folder));
-  const calls: AgentResult[] = [];
+  const calls: Call[] = [];
   const context: Context = { task, logs, work, agent: track(agent, calls), signal };
 
   try {
     removeFolder(work);
     makeCopy(task, task.start, path.join(work, 'project'));
-    const started = Date.now();
-    const { result, problem } = await (side === 'harness' ? workWithHarness : workPlain)(context);
-    const durationMs = Date.now() - started;
+    const stopTimer = startAwakeTimer();
+    let done: Work;
+    let durationMs: number;
+    try {
+      done = await (side === 'harness' ? workWithHarness : workPlain)(context);
+    } finally {
+      durationMs = stopTimer();
+    }
+    const { result, problem } = done;
     requireRealResult(calls, problem);
 
     const proof = await prove(context, result);
@@ -141,7 +152,11 @@ async function recordRun(
     const { checksPassed } = proof;
     const reason = passed ? '' : problem || 'the hidden tests fail';
     const { costUsd } = sumCosts(calls, task);
-    addEntry(journal, { event: 'finished', ...key, passed, checksPassed, durationMs, costUsd, reason });
+    const review = await judgeReview(context, calls);
+    addEntry(journal, {
+      ...{ event: 'finished', ...key, passed, checksPassed, durationMs, costUsd, reason },
+      ...(review && { review }),
+    });
     ui.report(`  ${passed ? 'passed' : `failed: ${reason}`}`);
     return undefined;
   } catch (error) {
@@ -152,6 +167,9 @@ async function recordRun(
     removeFolder(work);
   }
 }
+
+/** An agent call and the step that made it. */
+type Call = AgentResult & Pick<AgentRequest, 'step'>;
 
 interface Context {
   task: EvalTask;
@@ -245,19 +263,48 @@ async function prove({ task, logs, work, signal }: Context, folder: string) {
   return { passed: tests.passed, checksPassed: all.passed };
 }
 
+/** Tests the version before the review in a clean copy. Undefined if there was no review. */
+async function judgeReview(
+  { task, logs, work, signal }: Context,
+  calls: Call[],
+): Promise<FinishedRun['review']> {
+  const patch = path.join(logs, 'harness', REVIEWED_PATCH);
+  if (!existsSync(patch)) return undefined;
+  const folder = path.join(work, 'before-review');
+  makeCopy(task, task.start, folder);
+  await setUp(task.config.setup, folder, openOutputLog(logs, 'setup-before-review').write, signal);
+  applyPatch(folder, readFileSync(patch, 'utf8'));
+  addHiddenTests(task, folder);
+  const { write } = openOutputLog(logs, 'hidden-tests-before-review');
+  const { passed } = await check(task.prove, folder, write, signal);
+
+  const state = JSON.parse(readFileSync(path.join(logs, 'harness', 'state.json'), 'utf8')) as {
+    review: Finding[] | null;
+  };
+  const serious = findSerious(state.review).length;
+  const first = calls.findIndex(({ step }) => step === 'review');
+  return {
+    passedBefore: passed,
+    serious,
+    minor: (state.review?.length ?? 0) - serious,
+    costUsd: sumCosts(calls.slice(first), task).costUsd,
+  };
+}
+
 /** Remembers the result of every agent call. Until a call returns, its cost is unknown. */
-function track(agent: Agent, calls: AgentResult[]): Agent {
+function track(agent: Agent, calls: Call[]): Agent {
   return async (request) => {
     const index = calls.length;
     const pending = { message: 'The agent did not return.', costUsd: null, turns: 0, denied: [] };
-    calls.push({ outcome: 'error', ...pending });
+    const { step } = request;
+    calls.push({ step, outcome: 'error', ...pending });
     let result: AgentResult;
     try {
       result = await agent(request);
     } catch (error) {
       result = { outcome: 'error', ...pending, message: messageOf(error) };
     }
-    calls[index] = result;
+    calls[index] = { ...result, step };
     return result;
   };
 }

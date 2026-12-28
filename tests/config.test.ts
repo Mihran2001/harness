@@ -24,6 +24,14 @@ describe('loadConfig', () => {
     expect(loadConfig(makeProject(config))).toEqual(config);
   });
 
+  test.each(['review', 'graphify'])('%s may be missing, but must be true or false', (field) => {
+    const config = { ...validConfig, [field]: true };
+    expect(loadConfig(makeProject(config))).toEqual(config);
+    expect(configError(makeProject({ ...validConfig, [field]: 'yes' }))).toContain(
+      `${field}: expected boolean, got string. For example: "${field}": true`,
+    );
+  });
+
   test('accepts the starter template', () => {
     const templates = path.join(import.meta.dirname, '..', 'templates');
     expect(loadConfig(templates)).toHaveProperty('maxBudgetUsd', 5);

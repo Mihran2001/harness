@@ -17,4 +17,6 @@ Implement the approved plan below in the current folder.
 <protected>
 {{protected}}
 </protected>
+{{map}}
+{{findings}}
 {{failure}}

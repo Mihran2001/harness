@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { RunState } from './state.ts';
 
@@ -41,6 +41,11 @@ export function openOutputLog(folder: string, name: string): OutputLog {
     tail: () => tail,
     lastLines: () => `${tail.trimEnd().split('\n').slice(-SHOWN_LINES).join('\n')}\n`,
   };
+}
+
+/** Reads the end of an output that was saved earlier. */
+export function readSavedTail(folder: string, name: string): string {
+  return readFileSync(path.join(folder, `${name}.log`), 'utf8').slice(-TAIL_LENGTH);
 }
 
 type Costs = Pick<RunState, 'costUsd' | 'unknownCosts'>;

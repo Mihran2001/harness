@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { EXIT, StopError } from '../exit.ts';
+import { describeMap, withMap } from '../graphify.ts';
 import { renderPrompt } from '../prompts.ts';
 import type { RunAgent } from '../workflow.ts';
 
@@ -14,7 +15,12 @@ export const planSchema = z.strictObject({
   questions: z.array(text),
 });
 
-export const PLAN_TURNS = 30;
+/** Read rules also cover Glob and Grep. "./" keeps them inside the worktree. */
+export const PLAN_ACCESS = {
+  tools: ['Read', 'Glob', 'Grep'],
+  allowedTools: ['Read(./**)'],
+  maxTurns: 30,
+};
 
 export type Plan = z.infer<typeof planSchema>;
 
@@ -23,24 +29,28 @@ export interface PlanFeedback {
   feedback: string;
 }
 
+export interface PlanRequest {
+  task: string;
+  protectedFiles: string[];
+  /** Folder of the Graphify map, if there is one. */
+  map: string | undefined;
+  previous: PlanFeedback | undefined;
+}
+
 /** Asks for a plan, or for a new one that takes the user's feedback into account. */
 export async function makePlan(
   runAgent: RunAgent,
-  task: string,
-  protectedFiles: string[],
-  previous?: PlanFeedback,
+  { task, protectedFiles, map, previous }: PlanRequest,
 ): Promise<Plan> {
   const output = await runAgent({
     step: 'plan',
     prompt: renderPrompt('plan.md', {
       task,
       protected: protectedFiles.join('\n'),
+      map: map === undefined ? '' : describeMap(map),
       previous: previous ? describePrevious(previous) : '',
     }),
-    tools: ['Read', 'Glob', 'Grep'],
-    // Read rules also cover Glob and Grep. "./" keeps them inside the worktree.
-    allowedTools: ['Read(./**)'],
-    maxTurns: PLAN_TURNS,
+    ...(map === undefined ? PLAN_ACCESS : withMap(PLAN_ACCESS)),
     // The SDK accepts only draft-07 schemas.
     outputSchema: z.toJSONSchema(planSchema, { target: 'draft-7' }),
   });

@@ -1,14 +1,17 @@
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import type { Agent, AgentRequest, AgentResult } from './agent.ts';
 import type { Config } from './config.ts';
 import { EXIT, messageOf, StopError, stoppedByUser, type ExitCode } from './exit.ts';
-import { changedFiles, stageAll } from './git.ts';
+import { changedFiles, createPatch, stageAll, stagedDiff } from './git.ts';
+import { makeMap, mapFolder } from './graphify.ts';
 import { describeScriptChanges, findProtected, refuseEdit } from './guard.ts';
 import {
   formatCost,
   formatTime,
   openLog,
   openOutputLog,
+  readSavedTail,
   type LogEvent,
   type OutputLog,
 } from './log.ts';
@@ -20,6 +23,7 @@ import { deliver } from './steps/deliver.ts';
 import { implement } from './steps/implement.ts';
 import { makePlan, type Plan } from './steps/plan.ts';
 import { prepare, requireRoot, setUp } from './steps/prepare.ts';
+import { findSerious, formatFinding, review, REVIEWED_PATCH } from './steps/review.ts';
 
 export const MAX_ATTEMPTS = 3;
 
@@ -95,6 +99,7 @@ export async function runTask({
     feedback: null,
     attempts: 0,
     failedOutput: null,
+    review: null,
     approvedScripts: '',
     costUsd: 0,
     unknownCosts: 0,
@@ -207,11 +212,15 @@ async function doStep(run: Run): Promise<void> {
   const { state, log, ui, signal } = run;
   const { task, worktree, config } = state;
   const runAgent: RunAgent = (request) => runAgentStep(run, request);
+  const map = config.graphify === true ? mapFolder(logFolder(run)) : undefined;
 
   switch (state.step) {
     case 'setup':
       ui.report(`setup: ${config.setup}`);
-      await setUpWithLog(run);
+      await runWithLog(run, 'setup', (write) => setUp(config.setup, worktree, write, signal));
+      if (map !== undefined) {
+        await runWithLog(run, 'graphify', (write) => makeMap(worktree, map, write, signal));
+      }
       log('setup');
       state.step = 'plan';
       return;
@@ -220,7 +229,12 @@ async function doStep(run: Run): Promise<void> {
       ui.report('planning');
       const { plan, feedback } = state;
       const previous = plan && feedback !== null ? { plan, feedback } : undefined;
-      state.plan = await makePlan(runAgent, task, config.protected, previous);
+      state.plan = await makePlan(runAgent, {
+        task,
+        protectedFiles: config.protected,
+        map,
+        previous,
+      });
       state.feedback = null;
       state.step = 'approve';
       return;
@@ -248,8 +262,15 @@ async function doStep(run: Run): Promise<void> {
     }
 
     case 'implement':
-      ui.report(`implementing, attempt ${String(state.attempts)} of ${String(MAX_ATTEMPTS)}`);
-      await implement(runAgent, task, requirePlan(state), config.protected, state.failedOutput);
+      ui.report(`implementing, attempt ${String(state.attempts)} of ${String(maxAttempts(state))}`);
+      await implement(runAgent, {
+        task,
+        plan: requirePlan(state),
+        protectedFiles: config.protected,
+        map,
+        failedOutput: state.failedOutput,
+        findings: findSerious(state.review),
+      });
       state.step = 'check';
       return;
 
@@ -257,19 +278,19 @@ async function doStep(run: Run): Promise<void> {
       await inspectChanges(run);
       ui.report(`checking: ${config.verify.full}`);
       const started = Date.now();
-      const output = openOutputLog(logFolder(run), `check-${String(state.attempts)}`);
+      const output = openOutputLog(logFolder(run), checkLog(state));
       const { passed, code } = await check(config.verify.full, worktree, output.write, signal);
       log('check', { attempt: state.attempts, passed, code });
       if (passed) {
         ui.report(`the checks passed in ${formatTime(Date.now() - started)}`);
-        state.step = 'deliver';
+        state.step = config.review === true && state.review === null ? 'review' : 'deliver';
         return;
       }
       showFailure(run, output, 'the checks failed');
-      if (state.attempts >= MAX_ATTEMPTS) {
+      if (state.attempts >= maxAttempts(state)) {
         state.step = 'end';
         throw new StopError(
-          `the checks still fail after ${String(MAX_ATTEMPTS)} attempts. Nothing was committed.`,
+          `the checks still fail after ${String(state.attempts)} attempts. Nothing was committed.`,
           EXIT.failed,
         );
       }
@@ -278,6 +299,10 @@ async function doStep(run: Run): Promise<void> {
       state.step = 'implement';
       return;
     }
+
+    case 'review':
+      await reviewResult(run, runAgent);
+      return;
 
     case 'deliver':
       // The checks run the agent's code, so look again right before the commit.
@@ -301,17 +326,69 @@ async function doStep(run: Run): Promise<void> {
   }
 }
 
-async function setUpWithLog(run: Run): Promise<void> {
-  const { state, ui, signal } = run;
+/** Serious findings go back to the implement step. This happens at most once per run. */
+async function reviewResult(run: Run, runAgent: RunAgent): Promise<void> {
+  const { state, log, ui } = run;
+  const { task, worktree, baseCommit, config } = state;
+  if ((await inspectChanges(run)).length === 0) {
+    // There is nothing to review. The deliver step reports this.
+    state.step = 'deliver';
+    return;
+  }
+  ui.report('reviewing');
+  writeFileSync(path.join(logFolder(run), REVIEWED_PATCH), createPatch(worktree, baseCommit));
+  const findings = await review(runAgent, {
+    task,
+    plan: requirePlan(state),
+    diff: stagedDiff(worktree, baseCommit),
+    command: config.verify.full,
+    output: readSavedTail(logFolder(run), checkLog(state)),
+  });
+  log('review', { findings });
+  ui.report(
+    findings.length === 0
+      ? 'the review found nothing'
+      : [
+          'the review found:',
+          ...findings.map((finding) => `  ${finding.severity}: ${formatFinding(finding)}`),
+        ].join('\n'),
+  );
+
+  state.review = findings;
+  if (findSerious(findings).length === 0) {
+    state.step = 'deliver';
+    return;
+  }
+  state.failedOutput = null;
+  state.attempts += 1;
+  state.step = 'implement';
+}
+
+/** Fixing what the review found gets one attempt of its own. */
+function maxAttempts(state: RunState): number {
+  return MAX_ATTEMPTS + (findSerious(state.review).length > 0 ? 1 : 0);
+}
+
+function checkLog(state: RunState): string {
+  return `check-${String(state.attempts)}`;
+}
+
+/** Saves a command's output under the given name, and shows the end of it if it fails. */
+async function runWithLog(
+  run: Run,
+  name: string,
+  work: (write: OutputLog['write']) => Promise<void>,
+): Promise<void> {
+  const { ui, signal } = run;
   const started = Date.now();
-  const output = openOutputLog(logFolder(run), 'setup');
+  const output = openOutputLog(logFolder(run), name);
   try {
-    await setUp(state.config.setup, state.worktree, output.write, signal);
+    await work(output.write);
   } catch (error) {
-    if (!signal.aborted) showFailure(run, output, 'setup failed');
+    if (!signal.aborted) showFailure(run, output, `${name} failed`);
     throw error;
   }
-  ui.report(`setup passed in ${formatTime(Date.now() - started)}`);
+  ui.report(`${name} passed in ${formatTime(Date.now() - started)}`);
 }
 
 function showFailure({ ui }: Run, output: OutputLog, message: string): void {
