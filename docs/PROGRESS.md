@@ -221,9 +221,26 @@ Built 2026-12-28. Not done yet.
 
 **Still to prove**
 
-- [ ] Eval results with and without the review are written here.
-- [ ] Eval results with and without Graphify are written here.
+- [x] Eval results with and without the review are written here.
+- [x] Eval results with and without Graphify are written here.
 - [ ] The owner has decided what stays.
+
+**Real evals (2026-12-28, Sonnet 5.6, Pro plan sign-in)**
+
+Three harder tasks from one private project, one run each per eval, none interrupted. The review eval cost about $2.41 and the Graphify eval about $1.71 (estimates). The planned second and third rounds were skipped at the owner's request, because every run already passed.
+
+| | Hidden tests | Cost per run | Time per run |
+| --- | --- | --- | --- |
+| Neither part (the review runs, up to the review) | 3 of 3 | $0.57 | 2m 58s |
+| With the review | 3 of 3 | $0.80 | 3m 25s |
+| With Graphify | 3 of 3 | $0.57 | 3m 39s |
+
+- **Neither part raised the pass rate or lowered the cost.** The pass rate could not rise, because the tasks were too easy. So the evals do not show what the review does with wrong solutions.
+- The review reported no serious problems and one minor one. The minor one is real: it led to an older bug that is still in the project, and a test confirmed it. There were no false alarms.
+- With Graphify, one task cost 20% more, one 4% less and one 19% less. With one run each, that can be chance.
+- The agents searched the map only four times in three runs. Three of the searches were in the plan step. Otherwise they read and searched files as usual.
+- With Graphify, the plan step also gets a shell. It used it to read project files with commands such as `cat`, which the Agent SDK allows without asking. It changed nothing, and one shell command was refused.
+- All runs again passed the checks at the first attempt, so the retry loop is still untested in real use.
 
 **Built**
 
@@ -246,6 +263,6 @@ Built 2026-12-28. Not done yet.
 
 **Known problems**
 
-- It is not yet proven that the Agent SDK allows the `graphify` commands in a real run. The first real run must show it.
+- With Graphify, the plan step's shell can also run other commands that only read. It has not been tested whether they can read outside the worktree.
 - The fix after a review is not reviewed again.
 - The reviewer sees at most the first 100,000 characters of a diff. It is told when a diff was cut.
