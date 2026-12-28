@@ -7,7 +7,7 @@
 | 3. Safety, resume and pull requests | done |
 | 4. Evals | done |
 | 5. Review step and add-ons | done |
-| 6. Use in a second project | in progress |
+| 6. Use in a second project | done |
 | 7a. Isolation | not started |
 | 7b. Long tasks | not started |
 | 7c. Browser checks | not started |
@@ -270,11 +270,11 @@ Three harder tasks from one private project, one run each per eval, none interru
 
 ## Phase 6: use in a second project
 
-Built 2026-12-28. Not done yet.
+Finished 2026-12-28.
 
-**Still to prove**
+**Done when**
 
-- [ ] The harness works in a second project by adding only its own `harness.json` and `CLAUDE.md`. Both files are committed there, and `harness check` passes. A real run is still missing.
+- [x] The harness works in a second project by adding only its own `harness.json` and `CLAUDE.md`. A real bug fix there succeeded at the first attempt, with the plan approved by the owner and the review on. It took 5 minutes and about $0.38 (estimate). Checked separately: the new tests fail without the fix and pass with it.
 - [x] CI passes. Both jobs passed at the first try, on commit `a5e361e`. This is also the first proof that the tests pass on Linux.
 - [x] A test commit with a fake secret is caught on a local branch. Gitleaks 8.30.1 found it in a local clone, also after a later commit had deleted it. The real history is clean.
 
