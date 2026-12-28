@@ -175,6 +175,22 @@ What the failed runs showed, found by reading them afterwards:
 - Without tasks 2 and 3, the result is 9 of 9 against 7 of 9. The tasks were left out only after the results were known, and the whole difference comes from one task, so this proves little.
 - The harness never needed a second attempt. In this eval, its check-and-retry loop made no difference. The plan step is the likely reason for any difference, but that was not tested.
 
+**Tasks 2 and 3 repeated with clearer requests (2026-12-28)**
+
+The requests now say what the hidden tests expect. The tests did not change. 12 of 12 runs finished, about $3.54 (estimate).
+
+| Task | Harness | Plain call | Harness cost | Plain cost |
+| --- | --- | --- | --- | --- |
+| 2. Health check on a cold start | 3 of 3 | 2 of 3 | $0.25 | $0.18 |
+| 3. Broken list filters | 3 of 3 | 3 of 3 | $0.48 | $0.27 |
+
+Together with tasks 1, 4 and 5 from the first eval, **the harness passed 15 of 15 and the plain call 12 of 15**. The harness cost $0.43 per run against $0.24, and took 2m 26s against 1m 21s, again without the two runs during which the computer slept.
+
+- The failed plain run of task 2 is not a real mistake. Its fix connects only if the process has never connected, and the hidden test imitates a new process by disconnecting an old connection. In a really new process the fix works.
+- So the only real mistakes in both evals are the two plain runs of task 5, the hardest task. Three runs per side and one task are too few to be sure that the harness is better.
+- For easy and medium tasks, the plain call was as good for about half the cost.
+- The harness again never needed a second attempt.
+
 **Built**
 
 - `harness eval <file>`, with `--check` and `--continue`.
