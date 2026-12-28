@@ -274,8 +274,8 @@ Built 2026-12-28. Not done yet.
 
 **Still to prove**
 
-- [ ] The harness works in a second project by adding only its own `harness.json` and `CLAUDE.md`.
-- [ ] CI passes.
+- [ ] The harness works in a second project by adding only its own `harness.json` and `CLAUDE.md`. Both files are committed there, and `harness check` passes. A real run is still missing.
+- [x] CI passes. Both jobs passed at the first try, on commit `a5e361e`. This is also the first proof that the tests pass on Linux.
 - [x] A test commit with a fake secret is caught on a local branch. Gitleaks 8.30.1 found it in a local clone, also after a later commit had deleted it. The real history is clean.
 
 **Built**
