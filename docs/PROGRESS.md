@@ -5,7 +5,7 @@
 | 1. Contract and `harness check` | done |
 | 2. Core `harness run` | done |
 | 3. Safety, resume and pull requests | done |
-| 4. Evals | in progress |
+| 4. Evals | done |
 | 5. Review step and add-ons | not started |
 | 6. Use in a second project | not started |
 | 7a. Isolation | not started |
@@ -145,12 +145,35 @@ Built 2026-12-28. Started on the owner's request before the three real tasks of 
 
 ## Phase 4: evals
 
-Built 2026-12-28. Not done yet.
+Finished 2026-12-28.
 
-**Still to prove**
+**Proof**
 
 - [x] The report works with a fake agent in tests.
-- [ ] One real eval has finished, and its result is written here.
+- [x] One real eval has finished. The result is below.
+
+**Real eval (2026-12-28, Sonnet 5.6, Pro plan sign-in)**
+
+Five finished tasks from two private projects, 30 of 30 runs, none interrupted, about $9.79 (estimate). By the rule set before the eval, **the plain agent call won: 10 of 15 against 9 of 15**, at about half the cost and time.
+
+| Task | Harness | Plain call | Harness cost | Plain cost |
+| --- | --- | --- | --- | --- |
+| 1. Treat one more HTTP status as "gone" | 3 of 3 | 3 of 3 | $0.21 | $0.10 |
+| 2. Health check on a cold start | 0 of 3 | 3 of 3 | $0.24 | $0.15 |
+| 3. Broken list filters | 0 of 3 | 0 of 3 | $0.48 | $0.26 |
+| 4. Undo a record safely | 3 of 3 | 3 of 3 | $0.48 | $0.21 |
+| 5. Restore stock after a row was deleted | 3 of 3 | 1 of 3 | $0.71 | $0.41 |
+| **All** | **9 of 15** | **10 of 15** | **$0.43** | **$0.23** |
+
+Average time was 2m 31s for the harness and 1m 19s for the plain call. This leaves out one run per side, because the computer slept during them. The generated report includes them, so its times are wrong.
+
+What the failed runs showed, found by reading them afterwards:
+
+- Task 3: the hidden test was unfair to both sides. All six runs fixed the filters and refused access to other users' data with an error. The test accepts only an empty list, which the request did not say.
+- Task 2: the hidden test was unfair to the harness. Its three fixes connect only on the serverless platform that has the problem. With that platform's setting, all three pass the hidden test and the original code fails it.
+- Task 5: the two failed plain runs have real mistakes. Both created a second row for a product that already had one.
+- Without tasks 2 and 3, the result is 9 of 9 against 7 of 9. The tasks were left out only after the results were known, and the whole difference comes from one task, so this proves little.
+- The harness never needed a second attempt. In this eval, its check-and-retry loop made no difference. The plan step is the likely reason for any difference, but that was not tested.
 
 **Built**
 
@@ -173,3 +196,5 @@ Built 2026-12-28. Not done yet.
 
 - A run can go slightly over its limit, because the response that reaches the limit still completes. The whole eval can go over by the same amount.
 - Files marked `export-ignore` in `.gitattributes` are missing from the copies. `--check` shows if a project needs them.
+- `--check` cannot tell if a hidden test expects something that the request does not say. Compare every assertion with the request before an eval.
+- Times include the time that the computer sleeps. Closing the lid stops the work, even with `caffeinate`.
