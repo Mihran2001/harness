@@ -86,6 +86,10 @@ export async function setUp(
   }
 }
 
+export function isRunId(text: string): boolean {
+  return /^\d{8}-\d{6}-[0-9a-f]{4}$/.test(text);
+}
+
 /** For example 20261228-004512-3fa9. Sorts by time. */
 export function createRunId(): string {
   const [date = '', time = ''] = new Date().toISOString().replace(/[-:]/g, '').split(/[T.]/);

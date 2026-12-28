@@ -10,6 +10,11 @@ const text = z.string().regex(/\S/, 'must not be blank');
 /** Strict, because the names become part of permission rules. */
 const scriptName = z.string().regex(/^\w[\w:.-]*$/, 'must be the name of an npm script');
 
+/** At least two parts, and the last one has only letters, so that it is not an address. */
+const hostName = z
+  .string()
+  .regex(/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]+$/, 'must be a full host name in lower case');
+
 export const configSchema = z.strictObject({
   setup: text,
   verify: z.strictObject({ quick: text, full: text }),
@@ -17,6 +22,8 @@ export const configSchema = z.strictObject({
   maxBudgetUsd: z.number().positive('must be greater than 0'),
   /** The npm scripts that the agent may run. All of them if this is missing. */
   scripts: z.array(scriptName).optional(),
+  /** More hosts that "harness box" may connect to, besides Anthropic and the npm registry. */
+  hosts: z.array(hostName).optional(),
   /** Lets a second agent review the result before the commit. Off by default. */
   review: z.boolean().optional(),
 });
@@ -34,6 +41,7 @@ const examples: Record<string, string> = {
   protected: '"protected": [".env*"]',
   maxBudgetUsd: '"maxBudgetUsd": 5',
   scripts: '"scripts": ["lint", "test"]',
+  hosts: '"hosts": ["fastdl.mongodb.org"]',
   review: '"review": true',
 };
 

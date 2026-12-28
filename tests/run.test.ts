@@ -4,6 +4,31 @@ import { describe, expect, test } from 'vitest';
 import { config, expectNoCommit, planned, run, writes } from './fake-run.ts';
 import { git, makeProject, makeRepo, plan } from './helpers.ts';
 
+describe('an unattended run', () => {
+  test('needs no answers and commits the result', async () => {
+    const result = await run({ unattended: true, decisions: [], steps: [planned, writes('done.txt')] });
+    expect(result.code).toBe(0);
+    expect(result.questions).toEqual([]);
+    expect(git(result.repo, 'show', `${result.branch}:done.txt`)).toBe('x');
+  });
+
+  test('takes every question as no', async () => {
+    const steps = [planned, writes('package.json', '{"scripts":{"test":"true"}}')];
+    const result = await run({ unattended: true, steps });
+    expect(result.code).toBe(3);
+    expect(result.questions).toEqual([]);
+    expect(result.text).toContain('Nobody is here to answer, so the answer is no.');
+    expect(result.text).toContain('old: (none)');
+    expectNoCommit(result);
+  });
+
+  test('does not point to files that go away with the container', async () => {
+    const result = await run({ unattended: true, steps: [planned, () => ({ outcome: 'error' })] });
+    expect(result.code).toBe(1);
+    expect(result.text).not.toMatch(/branch:|worktree:|log:|harness resume/);
+  });
+});
+
 describe('a successful run', () => {
   test('commits on its own branch at the first attempt', async () => {
     const result = await run({ steps: [planned, writes('done.txt')] });

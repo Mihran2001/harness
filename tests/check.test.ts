@@ -89,6 +89,15 @@ describe('harness check', () => {
   });
 });
 
+test('harness run --unattended refuses to start outside the container', () => {
+  const repo = makeRepo(validConfig);
+  const result = harness(repo, 'run', 'Say hello', '--unattended');
+  expect(result.status).toBe(2);
+  expect(result.stderr).toContain('not the harness container');
+  expect(result.stderr).toContain('harness box');
+  expect(existsSync(path.join(repo, '.harness'))).toBe(false);
+});
+
 describe('usage', () => {
   test.each([
     { name: 'no command', args: [] },
@@ -102,6 +111,10 @@ describe('usage', () => {
     { name: 'list with an argument', args: ['list', 'x'] },
     { name: 'resume without an id', args: ['resume'] },
     { name: 'clean without an id', args: ['clean'] },
+    { name: 'check with --unattended', args: ['check', '--unattended'] },
+    { name: 'box without a task', args: ['box'] },
+    { name: 'box with a task and --check', args: ['box', 'x', '--check'] },
+    { name: 'box with --pr', args: ['box', 'x', '--pr'] },
     { name: 'resume with --quick', args: ['resume', 'x', '--quick'] },
   ])('exits 2 and shows usage for $name', ({ args }) => {
     const result = harness(makeProject(validConfig), ...args);

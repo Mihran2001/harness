@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `harness box` does a task without questions, in a locked Docker container. With `--check`, it only runs the project's checks there.
+- `harness run --unattended` never asks. It refuses to start outside that container.
+- `hosts` in `harness.json` lists more hosts that the container may connect to.
+
 ## 0.1.0 (2026-12-28)
 
 First version.

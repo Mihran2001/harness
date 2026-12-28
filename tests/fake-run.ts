@@ -36,6 +36,7 @@ interface Setup {
   signal?: AbortSignal;
   quick?: boolean;
   pr?: boolean;
+  unattended?: boolean;
 }
 
 /** Runs a task with a scripted agent. Each agent call costs $1 unless the step says otherwise. */
@@ -49,12 +50,13 @@ export async function run({
   signal = new AbortController().signal,
   quick = false,
   pr = false,
+  unattended = false,
 }: Setup) {
   const requests: AgentRequest[] = [];
   const messages: string[] = [];
   const questions: string[] = [];
   let output = '';
-  const options: Omit<RunOptions, 'task' | 'home' | 'quick' | 'pr'> = {
+  const options: Omit<RunOptions, 'task' | 'home' | 'quick' | 'pr' | 'unattended'> = {
     folder: repo,
     signal,
     agent: (request) => {
@@ -87,7 +89,7 @@ export async function run({
   const before = findRuns();
   const code: ExitCode = resume
     ? await resumeTask({ ...options, runId: resume })
-    : await runTask({ ...options, task: 'Say hello', home, quick, pr });
+    : await runTask({ ...options, task: 'Say hello', home, quick, pr, unattended });
 
   const id = resume ?? findRuns().find((name) => !before.includes(name)) ?? '';
   const read = (name: string) => readFileSync(path.join(runs, id, name), 'utf8');

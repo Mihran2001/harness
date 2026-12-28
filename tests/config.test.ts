@@ -41,6 +41,15 @@ describe('loadConfig', () => {
     }
   });
 
+  test('hosts may be missing, and may contain only full host names', () => {
+    const config = { ...validConfig, hosts: ['fastdl.mongodb.org'] };
+    expect(loadConfig(makeProject(config))).toEqual(config);
+    for (const host of ['*', '*.org', 'a.org:22', 'https://a.org', 'localhost', '10.0.0.1', '', '-a.org']) {
+      const message = configError(makeProject({ ...validConfig, hosts: [host] }));
+      expect(message).toContain('hosts[0]: must be a full host name');
+    }
+  });
+
   test('accepts the starter template', () => {
     const templates = path.join(import.meta.dirname, '..', 'templates');
     expect(loadConfig(templates)).toHaveProperty('maxBudgetUsd', 5);

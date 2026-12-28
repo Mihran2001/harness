@@ -8,7 +8,7 @@
 | 4. Evals | done |
 | 5. Review step and add-ons | done |
 | 6. Use in a second project | done |
-| 7a. Isolation | not started |
+| 7a. Isolation | in progress |
 | 7b. Long tasks | not started |
 | 7c. Browser checks | not started |
 | 7d. Traces | not started |
@@ -297,3 +297,35 @@ Finished 2026-12-28.
 
 - The agent can change a listed script in `package.json` and run it before the harness asks about the change.
 - `harness init` knows only npm and pnpm.
+
+## Phase 7a: isolation
+
+Built 2026-12-28. Not done yet.
+
+**Done when**
+
+- [x] The container has a user without root and without extra rights, a limited network and no secrets. `npm run test:docker` tries to get out of a real container: direct connections, name lookups, the computer's own ports, and hosts that are not allowed all fail.
+- [x] Unattended mode refuses to start outside. It tests the user, the rights, the network and the proxy itself, and also refuses in an ordinary Docker container.
+- [x] The second project's full checks pass in the container.
+- [ ] A real task in the container.
+
+**Built**
+
+- `harness box "<task>"` and `harness box --check`, in `src/box.ts` and `container/`.
+- `harness run --unattended`, which `box` runs inside.
+- A proxy without dependencies (`src/proxy.ts`), in its own container.
+- An optional `hosts` list in `harness.json`.
+
+**Decisions**
+
+- Plain Docker instead of a dev container, because a dev container normally connects the real project folder. A connected `.git` folder would let the container place hooks that later run on the computer.
+- A proxy with host names instead of Anthropic's example firewall. That one also allows the local network, SSH and name lookups, and needs extra rights.
+- The container's answer is not trusted: the branch must hold exactly one commit on top of the known one, and protected files are checked again outside.
+- The Docker tests are separate from `npm test`, so that the normal tests do not need Docker. GitHub runs both.
+- They use a fake agent inside the container, so they cost nothing.
+
+**Known problems**
+
+- Code in the container can read the Claude token and could send it to an allowed host.
+- A stopped run cannot be resumed. This fits phase 7b.
+- Only npm projects without other services work.

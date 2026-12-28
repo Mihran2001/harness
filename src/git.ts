@@ -145,3 +145,36 @@ export function excludeLocally(folder: string, pattern: string): void {
   mkdirSync(path.dirname(file), { recursive: true });
   appendFileSync(file, `${content === '' || content.endsWith('\n') ? '' : '\n'}${pattern}\n`);
 }
+
+/** Clones only the current commit into an empty folder, without a link back to the project. */
+export function cloneCommit(folder: string, commit: string, target: string): void {
+  git(folder, [
+    ...['clone', '--quiet', '--depth=1', '--no-tags', '--template='],
+    ...[`file://${path.resolve(folder)}`, target],
+  ]);
+  if (findHead(target) !== commit) throw new Error('the project changed while it was being copied');
+  git(target, ['remote', 'remove', 'origin']);
+  for (const name of ['user.name', 'user.email']) {
+    const { status, stdout } = tryGit(folder, ['config', name]);
+    if (status === 0) git(target, ['config', name, stdout.trimEnd()]);
+  }
+}
+
+/** Creates a branch from a bundle that holds exactly one new commit, if its files are accepted. */
+export function importBranch(
+  folder: string,
+  bundle: string,
+  branch: string,
+  parent: string,
+  inspect: (files: string[]) => void,
+): void {
+  const ref = `refs/heads/${branch}`;
+  git(folder, ['-c', 'fetch.fsckObjects=true', 'fetch', '--quiet', '--no-tags', bundle, ref]);
+  const commit = git(folder, ['rev-parse', 'FETCH_HEAD']);
+  if (git(folder, ['rev-list', '--parents', '-1', commit]) !== `${commit} ${parent}`) {
+    throw new Error('the branch does not hold exactly one new commit');
+  }
+  const names = git(folder, ['diff', '--no-renames', '--name-only', '-z', parent, commit]);
+  inspect(names.split('\0').filter((file) => file !== ''));
+  git(folder, ['branch', branch, commit]);
+}

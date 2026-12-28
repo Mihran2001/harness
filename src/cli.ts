@@ -5,12 +5,14 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { createAgent } from './agent.ts';
 import { askYesNo } from './ask.ts';
+import { runBox } from './box.ts';
 import { describeFailure, runCommand } from './command.ts';
 import { ConfigError, loadConfig } from './config.ts';
 import { checkTasks } from './eval/check.ts';
 import { runEval } from './eval/run.ts';
 import { EXIT, messageOf, StopError, type ExitCode } from './exit.ts';
 import { initProject } from './init.ts';
+import { requireIsolation } from './isolation.ts';
 import { cleanRun, listRuns } from './runs.ts';
 import { askApproval } from './steps/approve.ts';
 import { requireRoot } from './steps/prepare.ts';
@@ -19,6 +21,7 @@ import { resumeTask, runTask, type Ui } from './workflow.ts';
 const USAGE = `Usage: harness check [--quick]
        harness init
        harness run "<task>" [--quick] [--pr]
+       harness box "<task>" | --check
        harness resume <run-id>
        harness list
        harness clean <run-id>
@@ -28,6 +31,7 @@ Commands:
   init    create harness.json and CLAUDE.md in the current project
   check   run verify.full from harness.json in the current folder
   run     plan and implement a task on its own branch, then check and commit it
+  box     do a task without questions, in a locked Docker container
   resume  continue a stopped or failed run after its last finished step
   list    show all runs of this project
   clean   remove the worktree of a run
@@ -38,7 +42,9 @@ Options:
               with run: skip the plan approval
   --pr        with run: push the branch and open a pull request
   --check     with eval: only test the tasks themselves, without a model
+              with box: only run the project's checks in the container
   --continue  with eval: go on with the last unfinished eval
+  --unattended  with run: never ask (works only in the container of "box")
   --version   show the version
   -h, --help  show this help`;
 
@@ -49,6 +55,7 @@ interface Flags {
   pr: boolean;
   check: boolean;
   continue: boolean;
+  unattended: boolean;
 }
 
 /** Aborted by Ctrl+C, and when the terminal closes or the system asks the harness to end. */
@@ -65,6 +72,7 @@ async function main(args: string[]): Promise<ExitCode> {
         pr: { type: 'boolean', default: false },
         check: { type: 'boolean', default: false },
         continue: { type: 'boolean', default: false },
+        unattended: { type: 'boolean', default: false },
         version: { type: 'boolean', default: false },
         help: { type: 'boolean', short: 'h', default: false },
       },
@@ -95,7 +103,18 @@ async function main(args: string[]): Promise<ExitCode> {
       const [task = ''] = rest;
       if (task.trim() === '') return usageError('No task given.');
       if (rest.length > 1) return usageError('Put the task in quotes.');
-      return checkArguments(rest, 1, values, ['quick', 'pr']) ?? run(folder, task, values);
+      return checkArguments(rest, 1, values, ['quick', 'pr', 'unattended']) ?? run(folder, task, values);
+    }
+    case 'box': {
+      const [task = ''] = rest;
+      if (rest.length > 1) return usageError('Put the task in quotes.');
+      if (values.check === (task.trim() !== '')) {
+        return usageError('Give box either a task or --check.');
+      }
+      return (
+        checkArguments(rest, values.check ? 0 : 1, values, ['check']) ??
+        box(folder, values.check ? null : task)
+      );
     }
     case 'resume': {
       const [runId = ''] = rest;
@@ -134,7 +153,7 @@ function checkArguments(
   if (given.length > expected) {
     return usageError(`Unexpected argument: ${given.slice(expected).join(' ')}`);
   }
-  for (const flag of ['quick', 'pr', 'check', 'continue'] as const) {
+  for (const flag of ['quick', 'pr', 'check', 'continue', 'unattended'] as const) {
     if (flags[flag] && !allowed.includes(flag)) {
       return usageError(`--${flag} does not work with this command.`);
     }
@@ -162,17 +181,34 @@ async function check(folder: string, quick: boolean): Promise<ExitCode> {
   return EXIT.failed;
 }
 
-function run(folder: string, task: string, { quick, pr }: Flags): Promise<ExitCode> {
+async function run(
+  folder: string,
+  task: string,
+  { quick, pr, unattended }: Flags,
+): Promise<ExitCode> {
+  if (unattended) await requireIsolation();
   warnAboutKeys();
   return runTask({
     task,
     quick,
     pr,
+    unattended,
     home: HOME,
     folder,
     agent: createAgent(),
     ui,
     signal: stop.signal,
+  });
+}
+
+function box(folder: string, task: string | null): Promise<ExitCode> {
+  return runBox({
+    folder,
+    task,
+    signal: stop.signal,
+    report,
+    onOutput: (text) => process.stdout.write(text),
+    onMessage: (text) => process.stderr.write(text),
   });
 }
 

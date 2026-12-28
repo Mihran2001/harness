@@ -48,11 +48,12 @@ All fields in this table are required, and unknown fields are errors.
 | `protected` | File patterns that the agent must not change |
 | `maxBudgetUsd` | Money limit for one run, in US dollars |
 
-Two fields are optional:
+Three fields are optional:
 
 | Field | Meaning |
 | --- | --- |
 | `scripts` | The npm scripts that the agent may run. Without it, the agent may run all of them, also ones that publish or change data. `harness init` always writes it. |
+| `hosts` | More hosts that `harness box` may connect to, for example `["fastdl.mongodb.org"]`. |
 | `review` | With `true`, a second agent reviews the result after the checks pass. It can only read, and it does not see the first agent's conversation. Serious problems go back to be fixed once, and the checks run again. Minor ones are only shown. Off by default, because it costs about 40% more and evals did not show a higher pass rate. Consider it for risky changes. |
 
 ### Protected files
@@ -118,6 +119,41 @@ The harness uses Claude Sonnet 5.6 and your existing Claude Code sign-in. With a
 - If the agent changed scripts in a `package.json`, you see them and decide before the checks run.
 
 Use this only on projects you trust. The agent can run the scripts listed in `scripts`, or every `npm run` script if there is no list. It can also change what a listed script does and then run it. Those scripts are not limited to the worktree. The harness also cannot see changes to files that git ignores, but it never commits them.
+
+## Unattended runs
+
+`harness box` does a task in a locked Docker container and never asks anything:
+
+```bash
+harness box --check
+harness box "<task>"
+```
+
+Start with `--check`. It runs the project's `setup` and `verify.full` in the container, without a model, and shows which hosts were blocked.
+
+- The container gets only the files of the last commit. It does not get the history, uncommitted files such as `.env`, or anything else from your computer.
+- The user is not root, and has no extra rights.
+- The network is cut off. A proxy connects only to `api.anthropic.com`, `registry.npmjs.org` and the project's `hosts`, and only over HTTPS.
+- Every question counts as "no". For example, the run stops if the agent changes npm scripts.
+- At the end, the new branch is in your project and the logs are in `.harness/box/`. Protected files are checked again on your side. Nothing is merged or pushed.
+- If a run fails, `unfinished.patch` next to the logs holds the changes. Such a run cannot be resumed.
+
+The container needs a token for your Claude plan. Create it, then save it in the macOS Keychain, which asks for it:
+
+```bash
+claude setup-token
+security add-generic-password -a "$USER" -s my-harness -w
+```
+
+Then start runs like this:
+
+```bash
+CLAUDE_CODE_OAUTH_TOKEN="$(security find-generic-password -s my-harness -w)" harness box "<task>"
+```
+
+Code in the container could read this token, and could send data to the allowed hosts. So use `box` only for projects and packages that you trust, and keep `hosts` short.
+
+The container has Node.js 24 and npm. Projects that need another package manager, a database server or other services do not work in it yet.
 
 ## Compare with a plain agent call
 

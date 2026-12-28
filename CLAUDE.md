@@ -12,6 +12,7 @@ A TypeScript CLI that takes a coding task through fixed steps.
 
 - `npm run lint`, `npm run typecheck`
 - `npm test` builds first, because the CLI tests run `dist/cli.js`
+- `npm run test:docker` tests the locked container. It needs Docker. Run it after changes to `container/`, `src/box.ts`, `src/docker.ts`, `src/proxy.ts` or `src/isolation.ts`
 
 ## Rules
 

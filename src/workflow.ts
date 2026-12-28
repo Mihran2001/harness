@@ -42,6 +42,8 @@ interface CommonOptions {
   ui: Ui;
   /** Stops the run when aborted. */
   signal: AbortSignal;
+  /** Never asks: skips the plan approval, and takes every question as no. */
+  unattended?: boolean;
 }
 
 export interface RunOptions extends CommonOptions {
@@ -78,16 +80,18 @@ export async function runTask({
   home,
   quick,
   pr,
-  ...options
+  ...given
 }: RunOptions): Promise<ExitCode> {
-  const { folder, ui } = options;
+  const { folder, unattended = false } = given;
+  const ui = unattended ? withoutAnswers(given.ui) : given.ui;
+  const options = { ...given, ui };
   requireRoot(folder);
   const prBase = pr ? preparePullRequest(folder) : null;
   const { hasUncommittedChanges, ...workspace } = prepare(folder, home, config);
   const state: RunState = {
     ...workspace,
     task,
-    quick,
+    quick: quick || unattended,
     prBase,
     status: 'running',
     step: 'setup',
@@ -111,6 +115,16 @@ export async function runTask({
     ui.report('warning: your uncommitted changes are not included in this run');
   }
   return finish(run);
+}
+
+function withoutAnswers(ui: Ui): Ui {
+  return {
+    ...ui,
+    confirm: (question) => {
+      ui.report(`${question}\nNobody is here to answer, so the answer is no.`);
+      return Promise.resolve(false);
+    },
+  };
 }
 
 /** Continues a run after its last finished step. Throws only if that is not possible. */
@@ -145,7 +159,7 @@ function openRun(options: CommonOptions, state: RunState): Run {
 
 /** Does all steps that are left, then reports the result. The worktree is always kept. */
 async function finish(run: Run): Promise<ExitCode> {
-  const { state, ui, signal } = run;
+  const { state, ui, signal, unattended = false } = run;
   const started = Date.now();
   let exitCode: ExitCode = EXIT.success;
   let problem = '';
@@ -181,12 +195,13 @@ async function finish(run: Run): Promise<ExitCode> {
     [
       problem ? `run ${state.status}: ${problem}` : 'run succeeded',
       ...(problem ? [] : [`changed files:\n${changedFiles(state.worktree, state.baseCommit, 'HEAD')}`]),
-      `branch: ${state.branch}`,
-      `worktree: ${state.worktree}`,
-      `log: ${logFolder(run)}`,
+      // These go away with the container. "harness box" reports what it brings back.
+      ...(unattended
+        ? []
+        : [`branch: ${state.branch}`, `worktree: ${state.worktree}`, `log: ${logFolder(run)}`]),
       `time: ${formatTime(state.durationMs)}`,
       `cost: ${formatCost(state)}`,
-      ...(canContinue ? [`to continue: harness resume ${state.runId}`] : []),
+      ...(canContinue && !unattended ? [`to continue: harness resume ${state.runId}`] : []),
     ].join('\n'),
   );
   return exitCode;

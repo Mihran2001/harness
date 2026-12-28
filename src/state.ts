@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { configSchema } from './config.ts';
 import { EXIT, StopError } from './exit.ts';
 import { planSchema } from './steps/plan.ts';
+import { isRunId } from './steps/prepare.ts';
 import { findingSchema } from './steps/review.ts';
 
 const stateSchema = z.strictObject({
@@ -71,7 +72,7 @@ export function saveState(folder: string, state: RunState): void {
 export function loadState(project: string, runId: string): RunState {
   const file = path.join(runFolder(project, runId), 'state.json');
   // The id becomes part of a path, so accept only real run ids.
-  if (!/^\d{8}-\d{6}-[0-9a-f]{4}$/.test(runId) || !existsSync(file)) {
+  if (!isRunId(runId) || !existsSync(file)) {
     throw new StopError(`There is no run ${runId} here. See "harness list".`, EXIT.usage);
   }
   try {
