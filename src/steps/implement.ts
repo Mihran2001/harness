@@ -1,4 +1,3 @@
-import { describeMap, withMap } from '../graphify.ts';
 import { renderPrompt } from '../prompts.ts';
 import type { RunAgent } from '../workflow.ts';
 import type { Plan } from './plan.ts';
@@ -15,8 +14,6 @@ export interface Assignment {
   task: string;
   plan: Plan;
   protectedFiles: string[];
-  /** Folder of the Graphify map, if there is one. */
-  map: string | undefined;
   /** The end of the last failed check's output. */
   failedOutput: string | null;
   /** Problems that the review found in the previous version. */
@@ -26,7 +23,7 @@ export interface Assignment {
 /** Lets the agent change the code, or fix what a check or the review found. */
 export async function implement(
   runAgent: RunAgent,
-  { task, plan, protectedFiles, map, failedOutput, findings }: Assignment,
+  { task, plan, protectedFiles, failedOutput, findings }: Assignment,
 ): Promise<void> {
   await runAgent({
     step: 'implement',
@@ -34,11 +31,10 @@ export async function implement(
       task,
       plan: JSON.stringify(plan, null, 2),
       protected: protectedFiles.join('\n'),
-      map: map === undefined ? '' : describeMap(map),
       findings: findings.length === 0 ? '' : describeFindings(findings),
       failure: failedOutput === null ? '' : describeFailedCheck(failedOutput),
     }),
-    ...(map === undefined ? IMPLEMENT_ACCESS : withMap(IMPLEMENT_ACCESS)),
+    ...IMPLEMENT_ACCESS,
   });
 }
 

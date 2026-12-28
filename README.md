@@ -35,12 +35,11 @@ Copy [templates/harness.json](templates/harness.json) into the project's root fo
 | `protected` | File patterns that the agent must not change |
 | `maxBudgetUsd` | Money limit for one run, in US dollars |
 
-Two optional fields turn on extra parts. Both are off by default, because evals have not yet shown that they help:
+One optional field turns on an extra part. It is off by default, because it costs about 40% more and evals did not show a higher pass rate. Consider it for risky changes:
 
 | Field | Effect of `true` |
 | --- | --- |
 | `review` | After the checks pass, a second agent reviews the result. It can only read, and it does not see the first agent's conversation. Serious problems go back to be fixed once, and the checks run again. Minor ones are only shown. |
-| `graphify` | Makes a map of the code before planning, which the agents can search. Needs the `graphify` command. Making the map uses no model. |
 
 ### Protected files
 

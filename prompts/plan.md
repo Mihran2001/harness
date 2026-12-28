@@ -23,5 +23,4 @@ The agent cannot change files that match these protected patterns. If the task n
 <task>
 {{task}}
 </task>
-{{map}}
 {{previous}}

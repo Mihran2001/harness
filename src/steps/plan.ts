@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { EXIT, StopError } from '../exit.ts';
-import { describeMap, withMap } from '../graphify.ts';
 import { renderPrompt } from '../prompts.ts';
 import type { RunAgent } from '../workflow.ts';
 
@@ -32,25 +31,22 @@ export interface PlanFeedback {
 export interface PlanRequest {
   task: string;
   protectedFiles: string[];
-  /** Folder of the Graphify map, if there is one. */
-  map: string | undefined;
   previous: PlanFeedback | undefined;
 }
 
 /** Asks for a plan, or for a new one that takes the user's feedback into account. */
 export async function makePlan(
   runAgent: RunAgent,
-  { task, protectedFiles, map, previous }: PlanRequest,
+  { task, protectedFiles, previous }: PlanRequest,
 ): Promise<Plan> {
   const output = await runAgent({
     step: 'plan',
     prompt: renderPrompt('plan.md', {
       task,
       protected: protectedFiles.join('\n'),
-      map: map === undefined ? '' : describeMap(map),
       previous: previous ? describePrevious(previous) : '',
     }),
-    ...(map === undefined ? PLAN_ACCESS : withMap(PLAN_ACCESS)),
+    ...PLAN_ACCESS,
     // The SDK accepts only draft-07 schemas.
     outputSchema: z.toJSONSchema(planSchema, { target: 'draft-7' }),
   });

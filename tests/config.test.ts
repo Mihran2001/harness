@@ -24,11 +24,11 @@ describe('loadConfig', () => {
     expect(loadConfig(makeProject(config))).toEqual(config);
   });
 
-  test.each(['review', 'graphify'])('%s may be missing, but must be true or false', (field) => {
-    const config = { ...validConfig, [field]: true };
+  test('review may be missing, but must be true or false', () => {
+    const config = { ...validConfig, review: true };
     expect(loadConfig(makeProject(config))).toEqual(config);
-    expect(configError(makeProject({ ...validConfig, [field]: 'yes' }))).toContain(
-      `${field}: expected boolean, got string. For example: "${field}": true`,
+    expect(configError(makeProject({ ...validConfig, review: 'yes' }))).toContain(
+      'review: expected boolean, got string. For example: "review": true',
     );
   });
 

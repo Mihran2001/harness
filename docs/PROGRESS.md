@@ -6,7 +6,7 @@
 | 2. Core `harness run` | done |
 | 3. Safety, resume and pull requests | done |
 | 4. Evals | done |
-| 5. Review step and add-ons | in progress |
+| 5. Review step and add-ons | done |
 | 6. Use in a second project | not started |
 | 7a. Isolation | not started |
 | 7b. Long tasks | not started |
@@ -217,13 +217,13 @@ Together with tasks 1, 4 and 5 from the first eval, **the harness passed 15 of 1
 
 ## Phase 5: review step and add-ons
 
-Built 2026-12-28. Not done yet.
+Finished 2026-12-28.
 
-**Still to prove**
+**Proof**
 
 - [x] Eval results with and without the review are written here.
 - [x] Eval results with and without Graphify are written here.
-- [ ] The owner has decided what stays.
+- [x] The owner has decided what stays: the review, off by default. Graphify was removed.
 
 **Real evals (2026-12-28, Sonnet 5.6, Pro plan sign-in)**
 
@@ -246,25 +246,24 @@ Three harder tasks from one private project, one run each per eval, none interru
 **Built**
 
 - `"review": true` in `harness.json`: a second agent that can only read sees the task, plan, diff and check output. Serious findings go back to the implement step once, with one extra attempt. `harness resume` continues with the review.
-- `"graphify": true`: the harness makes a code map before planning, and the plan and implement steps may search it.
+- `"graphify": true` made a code map before planning, which the plan and implement steps could search. It was removed after its eval. The code is in commit `203765c`.
 - `harness eval` can run only one side, start with fewer rounds, and compare the versions before and after the review.
 - Eval times no longer include the time that the computer sleeps.
-- 251 tests, all with a fake agent. Eight rules were broken on purpose in copies, and the tests caught all eight.
+- All tests use a fake agent. Eight rules were broken on purpose in copies, and the tests caught all eight.
 - Three harder tasks from one private project for the evals. `--check` passes for all three.
 - The real `graphify` command was tried in a full run with a fake agent. The map took 2 to 4 seconds and did not become part of the commit.
 
 **Decisions**
 
-- Both parts are off by default until an eval shows that they help.
+- The review stays, off by default. It did not raise the pass rate, but it led to a real bug without false alarms.
+- Graphify was removed. It showed no benefit, and it gave the plan step a shell.
 - The version before the review is saved and tested in a clean copy. So one run shows both results, and chance differences between runs do not matter.
-- Graphify is started by the harness and not loaded as a skill. Its skill can only be started by a user. The map is kept in `.harness/runs/<run-id>/graph/`.
-- The reviewer does not get the map, because it shows the code before the change.
 - There are no other add-ons and no general plugin setting.
-- The prompts of the plan and implement steps are unchanged when both parts are off, so earlier eval results stay comparable.
+- The prompts of the plan and implement steps are unchanged when the review is off, so earlier eval results stay comparable.
 
 **Known problems**
 
-- With Graphify, the plan step's shell can also run other commands that only read. It has not been tested whether they can read outside the worktree.
+- The eval tasks were too easy to show if the review catches wrong solutions.
 - The fix after a review is not reviewed again.
 - The reviewer sees at most the first 100,000 characters of a diff. It is told when a diff was cut.
 - On an overloaded computer, eval tests can reach the 5-second test limit. They passed there with `npx vitest run --testTimeout=60000 --maxWorkers=4`.

@@ -4,7 +4,6 @@ import type { Agent, AgentRequest, AgentResult } from './agent.ts';
 import type { Config } from './config.ts';
 import { EXIT, messageOf, StopError, stoppedByUser, type ExitCode } from './exit.ts';
 import { changedFiles, createPatch, stageAll, stagedDiff } from './git.ts';
-import { makeMap, mapFolder } from './graphify.ts';
 import { describeScriptChanges, findProtected, refuseEdit } from './guard.ts';
 import {
   formatCost,
@@ -212,15 +211,11 @@ async function doStep(run: Run): Promise<void> {
   const { state, log, ui, signal } = run;
   const { task, worktree, config } = state;
   const runAgent: RunAgent = (request) => runAgentStep(run, request);
-  const map = config.graphify === true ? mapFolder(logFolder(run)) : undefined;
 
   switch (state.step) {
     case 'setup':
       ui.report(`setup: ${config.setup}`);
-      await runWithLog(run, 'setup', (write) => setUp(config.setup, worktree, write, signal));
-      if (map !== undefined) {
-        await runWithLog(run, 'graphify', (write) => makeMap(worktree, map, write, signal));
-      }
+      await setUpWithLog(run);
       log('setup');
       state.step = 'plan';
       return;
@@ -232,7 +227,6 @@ async function doStep(run: Run): Promise<void> {
       state.plan = await makePlan(runAgent, {
         task,
         protectedFiles: config.protected,
-        map,
         previous,
       });
       state.feedback = null;
@@ -267,7 +261,6 @@ async function doStep(run: Run): Promise<void> {
         task,
         plan: requirePlan(state),
         protectedFiles: config.protected,
-        map,
         failedOutput: state.failedOutput,
         findings: findSerious(state.review),
       });
@@ -373,22 +366,17 @@ function checkLog(state: RunState): string {
   return `check-${String(state.attempts)}`;
 }
 
-/** Saves a command's output under the given name, and shows the end of it if it fails. */
-async function runWithLog(
-  run: Run,
-  name: string,
-  work: (write: OutputLog['write']) => Promise<void>,
-): Promise<void> {
-  const { ui, signal } = run;
+async function setUpWithLog(run: Run): Promise<void> {
+  const { state, ui, signal } = run;
   const started = Date.now();
-  const output = openOutputLog(logFolder(run), name);
+  const output = openOutputLog(logFolder(run), 'setup');
   try {
-    await work(output.write);
+    await setUp(state.config.setup, state.worktree, output.write, signal);
   } catch (error) {
-    if (!signal.aborted) showFailure(run, output, `${name} failed`);
+    if (!signal.aborted) showFailure(run, output, 'setup failed');
     throw error;
   }
-  ui.report(`${name} passed in ${formatTime(Date.now() - started)}`);
+  ui.report(`setup passed in ${formatTime(Date.now() - started)}`);
 }
 
 function showFailure({ ui }: Run, output: OutputLog, message: string): void {
