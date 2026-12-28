@@ -4,6 +4,7 @@
     "quick": "npm run lint && npm run typecheck",
     "full": "npm run lint && npm run typecheck && npm test"
   },
+  "scripts": ["lint", "typecheck", "test"],
   "protected": [".env*", "migrations/**", ".github/**", "harness.json"],
   "maxBudgetUsd": 5
 }

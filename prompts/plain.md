@@ -1,6 +1,6 @@
 {{task}}
 
-- Your only shell commands are `npm run` scripts.
+- {{shell}}
 - Do not commit.
 - You cannot change files that match these patterns:
 

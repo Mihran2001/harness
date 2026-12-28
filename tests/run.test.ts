@@ -58,6 +58,27 @@ describe('a successful run', () => {
     for (const { maxTurns } of requests) expect(maxTurns).toBeGreaterThan(0);
   });
 
+  test('lets the agent run only the listed npm scripts', async () => {
+    const steps = [planned, writes('done.txt')];
+    const listed = makeRepo({ ...config, scripts: ['lint', 'test:unit'] });
+    const { requests } = await run({ repo: listed, steps });
+    expect(requests[1]?.allowedTools).toEqual([
+      'Read(./**)',
+      'Edit(./**)',
+      'Bash(npm run lint *)',
+      'Bash(npm run test:unit *)',
+    ]);
+    expect(requests[1]?.prompt).toContain('are `npm run lint` and `npm run test:unit`.');
+
+    const none = await run({ repo: makeRepo({ ...config, scripts: [] }), steps });
+    expect(none.requests[1]?.allowedTools).toEqual(['Read(./**)', 'Edit(./**)']);
+    expect(none.requests[1]?.tools).not.toContain('Bash');
+    expect(none.requests[1]?.prompt).toContain('You cannot run shell commands.');
+
+    const all = await run({ steps });
+    expect(all.requests[1]?.prompt).toContain('Your only shell commands are `npm run` scripts.');
+  });
+
   test('gives each step only the money that is left', async () => {
     const { requests } = await run({ steps: [planned, writes('a'), writes('done.txt')] });
     expect(requests.map((request) => request.maxBudgetUsd)).toEqual([5, 4, 3]);

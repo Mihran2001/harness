@@ -2,30 +2,43 @@
 
 A command-line tool that takes a coding task through fixed steps in any project.
 
+- `harness init` creates the two files that a project needs.
 - `harness check` runs a project's own checks.
 - `harness run` plans and implements a task on its own branch, then checks and commits it.
 - `harness resume`, `list` and `clean` manage earlier runs.
 - `harness eval` compares the harness with one plain agent call on saved tasks.
 
-See [docs/PROGRESS.md](docs/PROGRESS.md) for what is built and [docs/PLAN.md](docs/PLAN.md) for what comes next.
+See [docs/PROGRESS.md](docs/PROGRESS.md) for what is built and [docs/PLAN.md](docs/PLAN.md) for what comes next. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Install
 
-You need Node.js 24 or later, on macOS or Linux.
+You need Node.js 24 or later and git, on macOS or Linux.
 
 ```bash
+git clone --branch v0.1.0 https://github.com/Mihran2001/harness.git my-harness
+cd my-harness
 npm ci
 npm run build
 npm link
 ```
 
-`npm link` makes `harness` available in every folder. With nvm it applies to the active Node version only, so run it again after switching versions. After changing the source, run `npm run build` again.
+Check it with `harness --version`. `npm link` makes `harness` available in every folder. With nvm it applies to the active Node version only, so run it again after switching versions. After changing the source, run `npm run build` again.
+
+To update, run `git fetch --tags`, `git checkout <version>`, `npm ci` and `npm run build` in the same folder.
 
 To remove the command, run `npm uninstall -g my-harness`.
 
 ## Set up a project
 
-Copy [templates/harness.json](templates/harness.json) into the project's root folder and adjust it. All fields in this table are required, and unknown fields are errors.
+Run this in the root of a git repository:
+
+```bash
+harness init
+```
+
+It creates `harness.json` and a short `CLAUDE.md`, and never overwrites a file. It uses the `lint`, `typecheck` and `test` scripts from `package.json`. If there are none, it writes an example to edit. Read both files, try `harness check`, then commit them.
+
+All fields in this table are required, and unknown fields are errors.
 
 | Field | Meaning |
 | --- | --- |
@@ -35,11 +48,12 @@ Copy [templates/harness.json](templates/harness.json) into the project's root fo
 | `protected` | File patterns that the agent must not change |
 | `maxBudgetUsd` | Money limit for one run, in US dollars |
 
-One optional field turns on an extra part. It is off by default, because it costs about 40% more and evals did not show a higher pass rate. Consider it for risky changes:
+Two fields are optional:
 
-| Field | Effect of `true` |
+| Field | Meaning |
 | --- | --- |
-| `review` | After the checks pass, a second agent reviews the result. It can only read, and it does not see the first agent's conversation. Serious problems go back to be fixed once, and the checks run again. Minor ones are only shown. |
+| `scripts` | The npm scripts that the agent may run. Without it, the agent may run all of them, also ones that publish or change data. `harness init` always writes it. |
+| `review` | With `true`, a second agent reviews the result after the checks pass. It can only read, and it does not see the first agent's conversation. Serious problems go back to be fixed once, and the checks run again. Minor ones are only shown. Off by default, because it costs about 40% more and evals did not show a higher pass rate. Consider it for risky changes. |
 
 ### Protected files
 
@@ -103,7 +117,7 @@ The harness uses Claude Sonnet 5.6 and your existing Claude Code sign-in. With a
 - Before the checks and again before the commit, the harness compares all changes with the protected list. If one matches, nothing is committed.
 - If the agent changed scripts in a `package.json`, you see them and decide before the checks run.
 
-Use this only on projects you trust. The agent can run any `npm run` script, also one it has just changed. Those scripts are not limited to the worktree. The harness also cannot see changes to files that git ignores, but it never commits them.
+Use this only on projects you trust. The agent can run the scripts listed in `scripts`, or every `npm run` script if there is no list. It can also change what a listed script does and then run it. Those scripts are not limited to the worktree. The harness also cannot see changes to files that git ignores, but it never commits them.
 
 ## Compare with a plain agent call
 

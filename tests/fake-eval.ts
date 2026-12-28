@@ -15,7 +15,7 @@ export interface Options {
   limit?: number;
   /** More fields for the eval file and for the task's config. */
   extra?: { sides?: string[]; rounds?: number };
-  config?: { review?: boolean };
+  config?: { review?: boolean; scripts?: string[] };
 }
 
 /** A project whose second commit is the real fix, and an eval file with one task for it. */

@@ -1,6 +1,6 @@
 {
   "name": "my-harness",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Takes a coding task through fixed steps in any project",
   "type": "module",
@@ -14,7 +14,7 @@
     "build": "tsc -p tsconfig.build.json && chmod +x dist/cli.js",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && vitest run"
+    "test": "npm run build && vitest run --testTimeout=20000"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.358",

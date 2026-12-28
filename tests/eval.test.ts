@@ -73,6 +73,15 @@ describe('harness eval', () => {
     expect(refused).toEqual(Array(6).fill([true, false]).flat());
   });
 
+  test('gives both sides the same list of npm scripts', async () => {
+    const { file, home } = makeEval({ extra: { rounds: 1 }, config: { scripts: ['lint'] } });
+    const { requests } = await evaluate({ file, home });
+    const [, implementing, plain] = requests;
+    expect(plain?.allowedTools).toContain('Bash(npm run lint *)');
+    expect(plain?.allowedTools).toEqual(implementing?.allowedTools);
+    expect(plain?.prompt).toContain('Your only shell command is `npm run lint`.');
+  });
+
   test('deletes the working copies', async () => {
     const { file, home } = makeEval();
     const { requests } = await evaluate({ file, home });

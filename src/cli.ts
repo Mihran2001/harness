@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -9,12 +10,14 @@ import { ConfigError, loadConfig } from './config.ts';
 import { checkTasks } from './eval/check.ts';
 import { runEval } from './eval/run.ts';
 import { EXIT, messageOf, StopError, type ExitCode } from './exit.ts';
+import { initProject } from './init.ts';
 import { cleanRun, listRuns } from './runs.ts';
 import { askApproval } from './steps/approve.ts';
 import { requireRoot } from './steps/prepare.ts';
 import { resumeTask, runTask, type Ui } from './workflow.ts';
 
 const USAGE = `Usage: harness check [--quick]
+       harness init
        harness run "<task>" [--quick] [--pr]
        harness resume <run-id>
        harness list
@@ -22,6 +25,7 @@ const USAGE = `Usage: harness check [--quick]
        harness eval <file> [--check | --continue]
 
 Commands:
+  init    create harness.json and CLAUDE.md in the current project
   check   run verify.full from harness.json in the current folder
   run     plan and implement a task on its own branch, then check and commit it
   resume  continue a stopped or failed run after its last finished step
@@ -35,6 +39,7 @@ Options:
   --pr        with run: push the branch and open a pull request
   --check     with eval: only test the tasks themselves, without a model
   --continue  with eval: go on with the last unfinished eval
+  --version   show the version
   -h, --help  show this help`;
 
 const HOME = path.join(homedir(), '.harness');
@@ -60,6 +65,7 @@ async function main(args: string[]): Promise<ExitCode> {
         pr: { type: 'boolean', default: false },
         check: { type: 'boolean', default: false },
         continue: { type: 'boolean', default: false },
+        version: { type: 'boolean', default: false },
         help: { type: 'boolean', short: 'h', default: false },
       },
     });
@@ -73,9 +79,16 @@ async function main(args: string[]): Promise<ExitCode> {
     return EXIT.success;
   }
 
+  if (values.version) {
+    console.log(readVersion());
+    return EXIT.success;
+  }
+
   const [command, ...rest] = positionals;
   const folder = process.cwd();
   switch (command) {
+    case 'init':
+      return checkArguments(rest, 0, values, []) ?? init(folder);
     case 'check':
       return checkArguments(rest, 0, values, ['quick']) ?? check(folder, values.quick);
     case 'run': {
@@ -127,6 +140,11 @@ function checkArguments(
     }
   }
   return undefined;
+}
+
+function init(folder: string): ExitCode {
+  initProject(requireRoot(folder), report);
+  return EXIT.success;
 }
 
 async function check(folder: string, quick: boolean): Promise<ExitCode> {
@@ -200,6 +218,11 @@ function warnAboutKeys(): void {
       );
     }
   }
+}
+
+function readVersion(): string {
+  const file = new URL('../package.json', import.meta.url);
+  return (JSON.parse(readFileSync(file, 'utf8')) as { version: string }).version;
 }
 
 /** Harness messages go to stderr, so stdout holds only the project's own output and lists. */

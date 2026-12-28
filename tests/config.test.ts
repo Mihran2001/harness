@@ -32,6 +32,15 @@ describe('loadConfig', () => {
     );
   });
 
+  test('scripts may be missing, and may contain only script names', () => {
+    const config = { ...validConfig, scripts: ['lint', 'test:unit'] };
+    expect(loadConfig(makeProject(config))).toEqual(config);
+    for (const name of ['*', 'test *', 'a && b', '', '-w']) {
+      const message = configError(makeProject({ ...validConfig, scripts: ['lint', name] }));
+      expect(message).toContain('scripts[1]: must be the name of an npm script.');
+    }
+  });
+
   test('accepts the starter template', () => {
     const templates = path.join(import.meta.dirname, '..', 'templates');
     expect(loadConfig(templates)).toHaveProperty('maxBudgetUsd', 5);

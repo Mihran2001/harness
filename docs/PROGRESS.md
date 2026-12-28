@@ -7,7 +7,7 @@
 | 3. Safety, resume and pull requests | done |
 | 4. Evals | done |
 | 5. Review step and add-ons | done |
-| 6. Use in a second project | not started |
+| 6. Use in a second project | in progress |
 | 7a. Isolation | not started |
 | 7b. Long tasks | not started |
 | 7c. Browser checks | not started |
@@ -267,3 +267,33 @@ Three harder tasks from one private project, one run each per eval, none interru
 - The fix after a review is not reviewed again.
 - The reviewer sees at most the first 100,000 characters of a diff. It is told when a diff was cut.
 - On an overloaded computer, eval tests can reach the 5-second test limit. They passed there with `npx vitest run --testTimeout=60000 --maxWorkers=4`.
+
+## Phase 6: use in a second project
+
+Built 2026-12-28. Not done yet.
+
+**Still to prove**
+
+- [ ] The harness works in a second project by adding only its own `harness.json` and `CLAUDE.md`.
+- [ ] CI passes.
+- [x] A test commit with a fake secret is caught on a local branch. Gitleaks 8.30.1 found it in a local clone, also after a later commit had deleted it. The real history is clean.
+
+**Built**
+
+- `harness init`, which uses the project's own `lint`, `typecheck` and `test` scripts and never overwrites a file.
+- An optional `scripts` list in `harness.json`. The agent may run only these npm scripts. Without the list, it may run all of them, as before.
+- `harness --version`, `CHANGELOG.md`, and install steps for a tagged version.
+- GitHub Actions: lint, type check and tests on Linux, and a Gitleaks scan of the whole history.
+
+**Decisions**
+
+- The `scripts` list was not in the plan. It was added with the owner's approval, because the second project has scripts that publish and that change live data.
+- `harness init` allows only `lint`, `typecheck`, `test` and `verify`, and names the scripts that it left out.
+- The plan expected a private repository. It is public now, so the install steps use a normal clone.
+- Actions are pinned to commits, and the Gitleaks download is checked against a checksum in the workflow.
+- The limit for one test is 20 seconds instead of 5, because the eval tests start many processes and timed out on a busy computer. Commands that tests must stop would run for 30 to 60 seconds, so the tests still notice if they are not stopped.
+
+**Known problems**
+
+- The agent can change a listed script in `package.json` and run it before the harness asks about the change.
+- `harness init` knows only npm and pnpm.

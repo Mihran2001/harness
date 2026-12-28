@@ -8,7 +8,7 @@ import { openOutputLog } from '../log.ts';
 import { renderPrompt } from '../prompts.ts';
 import { findRunIds, loadState, runFolder } from '../state.ts';
 import { check } from '../steps/check.ts';
-import { IMPLEMENT_ACCESS } from '../steps/implement.ts';
+import { describeShell, IMPLEMENT_TURNS, implementAccess } from '../steps/implement.ts';
 import { PLAN_ACCESS } from '../steps/plan.ts';
 import { createRunId, setUp } from '../steps/prepare.ts';
 import { findSerious, REVIEWED_PATCH, type Finding } from '../steps/review.ts';
@@ -31,7 +31,7 @@ import { loadTasks, type EvalTask } from './tasks.ts';
 import { startAwakeTimer } from './timer.ts';
 
 /** As many turns as all of the harness's steps have together. */
-const PLAIN_TURNS = PLAN_ACCESS.maxTurns + MAX_ATTEMPTS * IMPLEMENT_ACCESS.maxTurns;
+const PLAIN_TURNS = PLAN_ACCESS.maxTurns + MAX_ATTEMPTS * IMPLEMENT_TURNS;
 
 export interface EvalOptions {
   file: string;
@@ -227,13 +227,17 @@ function readProblem(folder: string): string {
 
 async function workPlain({ task, logs, work, agent, signal }: Context): Promise<Work> {
   const folder = path.join(work, 'project');
-  const { setup, protected: protectedFiles, maxBudgetUsd } = task.config;
+  const { setup, protected: protectedFiles, scripts, maxBudgetUsd } = task.config;
   await setUp(setup, folder, openOutputLog(logs, 'setup').write, signal);
   const log = openOutputLog(logs, 'agent');
   const { outcome, message } = await agent({
-    ...IMPLEMENT_ACCESS,
+    ...implementAccess(scripts),
     step: 'plain',
-    prompt: renderPrompt('plain.md', { task: task.request, protected: protectedFiles.join('\n') }),
+    prompt: renderPrompt('plain.md', {
+      task: task.request,
+      shell: describeShell(scripts),
+      protected: protectedFiles.join('\n'),
+    }),
     folder,
     maxTurns: PLAIN_TURNS,
     maxBudgetUsd,

@@ -261,6 +261,7 @@ async function doStep(run: Run): Promise<void> {
         task,
         plan: requirePlan(state),
         protectedFiles: config.protected,
+        scripts: config.scripts,
         failedOutput: state.failedOutput,
         findings: findSerious(state.review),
       });
