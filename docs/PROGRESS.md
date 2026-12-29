@@ -8,7 +8,7 @@
 | 4. Evals | done |
 | 5. Review step and add-ons | done |
 | 6. Use in a second project | done |
-| 7a. Isolation | in progress |
+| 7a. Isolation | done |
 | 7b. Long tasks | not started |
 | 7c. Browser checks | not started |
 | 7d. Traces | not started |
@@ -300,14 +300,14 @@ Finished 2026-12-28.
 
 ## Phase 7a: isolation
 
-Built 2026-12-28. Not done yet.
+Finished 2026-12-29.
 
 **Done when**
 
 - [x] The container has a user without root and without extra rights, a limited network and no secrets. `npm run test:docker` tries to get out of a real container: direct connections, name lookups, the computer's own ports, and hosts that are not allowed all fail.
 - [x] Unattended mode refuses to start outside. It tests the user, the rights, the network and the proxy itself, and also refuses in an ordinary Docker container.
 - [x] The second project's full checks pass in the container.
-- [ ] A real task in the container.
+- [x] A real task in the container. A small bug fix in the second project succeeded at the first attempt in 2m 40s, for about $0.41 (estimate). The review found nothing. Checked outside the container: the new tests fail on the old code, and all checks pass on the new code. The token is in no log, and no container or network was left behind.
 
 **Built**
 
